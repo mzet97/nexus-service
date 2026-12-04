@@ -20,7 +20,10 @@ pub async fn database() -> laravel::Result<()> {
     {
         use crate::models::{Customer, Quote, WorkOrder, WorkOrderChecklistItem};
 
-        if crate::models::Organization::first_where(crate::models::Organization::slug.eq("nexus-demo")).await?.is_none() {
+        if crate::models::Organization::first_where(crate::models::Organization::slug.eq("nexus-demo"))
+            .await?
+            .is_none()
+        {
             let demo_owner = crate::models::User::first_where(crate::models::User::email.eq("demo@example.com"))
                 .await?
                 .expect("demo user seeded above");
@@ -59,7 +62,11 @@ pub async fn database() -> laravel::Result<()> {
                 status: "in_progress",
             })
             .await?;
-            for label in ["Lenses cleaned", "Image quality checked per camera", "Storage retention verified"] {
+            for label in [
+                "Lenses cleaned",
+                "Image quality checked per camera",
+                "Storage retention verified",
+            ] {
                 create!(WorkOrderChecklistItem {
                     organization_id: org.id,
                     work_order_id: order.id,
