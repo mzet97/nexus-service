@@ -61,7 +61,7 @@ pub async fn issue_token(user: Authenticated<User>, session: Session, customer: 
     )
     .await?;
 
-    Ok(Redirect::to(&format!("/customers?portal_token={plain}")))
+    Ok(Redirect::to(format!("/customers?portal_token={plain}")))
 }
 
 async fn portal_customer(token: &str) -> laravel::Result<(Customer, PortalToken)> {
@@ -140,5 +140,5 @@ pub async fn decide(
     )
     .await?;
 
-    Ok(Redirect::to(&format!("/portal/{token}")))
+    Ok(Redirect::to(format!("/portal/{token}")))
 }
