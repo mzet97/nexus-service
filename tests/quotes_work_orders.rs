@@ -33,7 +33,9 @@ async fn quote_conversion_is_idempotent_and_completion_needs_checklist(app: Appl
         .await
         .assert_redirect();
 
-    let quote = Quote::first_where(Quote::organization_id.eq(org_id)).await?.expect("quote stored");
+    let quote = Quote::first_where(Quote::organization_id.eq(org_id))
+        .await?
+        .expect("quote stored");
     assert_eq!(quote.total_cents, 16 * 15000);
     assert_eq!(quote.status, "draft");
 
@@ -128,7 +130,13 @@ async fn portal_token_only_opens_its_own_customer(app: Application) -> laravel::
         .acting_as(&owner)
         .await;
     response.assert_redirect();
-    let location = response.headers().get("location").expect("redirect location").to_str().unwrap_or_default().to_string();
+    let location = response
+        .headers()
+        .get("location")
+        .expect("redirect location")
+        .to_str()
+        .unwrap_or_default()
+        .to_string();
     let token = location.split("portal_token=").nth(1).unwrap_or_default().to_string();
     assert!(!token.is_empty());
 

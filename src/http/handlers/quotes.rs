@@ -57,7 +57,11 @@ pub async fn index(user: Authenticated<User>, session: Session) -> laravel::Resu
 }
 
 /// Create a draft quote with its first item; total is computed server-side.
-pub async fn store(user: Authenticated<User>, session: Session, Valid(input): Valid<NewQuote>) -> laravel::Result<Redirect> {
+pub async fn store(
+    user: Authenticated<User>,
+    session: Session,
+    Valid(input): Valid<NewQuote>,
+) -> laravel::Result<Redirect> {
     let tenant = active_tenant(&user, &session).await?;
     if !tenant.can("crm.write") {
         laravel::abort!(403, "Your role cannot create quotes.");
@@ -84,12 +88,24 @@ pub async fn store(user: Authenticated<User>, session: Session, Valid(input): Va
     })
     .await?;
 
-    audit::record(Some(user.id), Some(tenant.organization.id), "quote.created", "quote", Some(quote.id)).await?;
+    audit::record(
+        Some(user.id),
+        Some(tenant.organization.id),
+        "quote.created",
+        "quote",
+        Some(quote.id),
+    )
+    .await?;
     Ok(Redirect::route(index, ()))
 }
 
 /// Move a quote through its state machine (sent/approved/rejected/expired).
-pub async fn transition(user: Authenticated<User>, session: Session, mut quote: Quote, Valid(form): Valid<TransitionForm>) -> laravel::Result<Redirect> {
+pub async fn transition(
+    user: Authenticated<User>,
+    session: Session,
+    mut quote: Quote,
+    Valid(form): Valid<TransitionForm>,
+) -> laravel::Result<Redirect> {
     let tenant = active_tenant(&user, &session).await?;
     tenant_quote(&tenant, &quote).await?;
     if !tenant.can("crm.write") {
@@ -107,10 +123,7 @@ pub async fn transition(user: Authenticated<User>, session: Session, mut quote: 
     }
 
     let id = quote.id;
-    update!(quote {
-        status: next,
-    })
-    .await?;
+    update!(quote { status: next }).await?;
     audit::record(
         Some(user.id),
         Some(tenant.organization.id),

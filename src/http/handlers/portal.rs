@@ -116,7 +116,11 @@ pub struct PortalDecision {
 }
 
 /// The customer approves or rejects a sent quote from the portal.
-pub async fn decide(Params(token): Params<String>, mut quote: Quote, Valid(form): Valid<PortalDecision>) -> laravel::Result<Redirect> {
+pub async fn decide(
+    Params(token): Params<String>,
+    mut quote: Quote,
+    Valid(form): Valid<PortalDecision>,
+) -> laravel::Result<Redirect> {
     let (customer, _record) = portal_customer(&token).await?;
     if quote.customer_id != customer.id || quote.organization_id != customer.organization_id {
         laravel::abort!(404);
@@ -126,11 +130,15 @@ pub async fn decide(Params(token): Params<String>, mut quote: Quote, Valid(form)
         laravel::abort!(422, "This quote cannot be decided now.");
     }
     let id = quote.id;
-    update!(quote {
-        status: next,
-    })
+    update!(quote { status: next }).await?;
+    audit::record(
+        None,
+        Some(customer.organization_id),
+        &format!("quote.{next}"),
+        "quote",
+        Some(id),
+    )
     .await?;
-    audit::record(None, Some(customer.organization_id), &format!("quote.{next}"), "quote", Some(id)).await?;
 
     Ok(Redirect::to(&format!("/portal/{token}")))
 }

@@ -107,7 +107,11 @@ async fn work_orders_json(tenant: &TenantContext) -> laravel::Result<serde_json:
 }
 
 /// Create a work order with its checklist from a template.
-pub async fn store(user: Authenticated<User>, session: Session, Valid(input): Valid<NewWorkOrder>) -> laravel::Result<Redirect> {
+pub async fn store(
+    user: Authenticated<User>,
+    session: Session,
+    Valid(input): Valid<NewWorkOrder>,
+) -> laravel::Result<Redirect> {
     let tenant = active_tenant(&user, &session).await?;
     if !tenant.can("crm.write") {
         laravel::abort!(403, "Your role cannot create work orders.");
@@ -135,7 +139,14 @@ pub async fn store(user: Authenticated<User>, session: Session, Valid(input): Va
         .await?;
     }
 
-    audit::record(Some(user.id), Some(tenant.organization.id), "work_order.created", "work_order", Some(order.id)).await?;
+    audit::record(
+        Some(user.id),
+        Some(tenant.organization.id),
+        "work_order.created",
+        "work_order",
+        Some(order.id),
+    )
+    .await?;
     Ok(Redirect::route(index, ()))
 }
 
@@ -169,7 +180,14 @@ pub async fn transition(
         "scheduled" => &["assigned", "in_progress", "canceled"],
         "assigned" => &["en_route", "in_progress", "canceled"],
         "en_route" => &["on_site", "canceled"],
-        "on_site" | "in_progress" | "paused" => &["in_progress", "paused", "awaiting_parts", "awaiting_approval", "completed", "canceled"],
+        "on_site" | "in_progress" | "paused" => &[
+            "in_progress",
+            "paused",
+            "awaiting_parts",
+            "awaiting_approval",
+            "completed",
+            "canceled",
+        ],
         "awaiting_parts" | "awaiting_approval" => &["in_progress", "canceled"],
         _ => &[],
     };
@@ -209,7 +227,11 @@ pub async fn transition(
 }
 
 /// Toggle a checklist item done/pending.
-pub async fn toggle_item(user: Authenticated<User>, session: Session, mut item: WorkOrderChecklistItem) -> laravel::Result<Redirect> {
+pub async fn toggle_item(
+    user: Authenticated<User>,
+    session: Session,
+    mut item: WorkOrderChecklistItem,
+) -> laravel::Result<Redirect> {
     let tenant = active_tenant(&user, &session).await?;
     if item.organization_id != tenant.organization.id {
         laravel::abort!(404);
@@ -218,10 +240,7 @@ pub async fn toggle_item(user: Authenticated<User>, session: Session, mut item: 
         laravel::abort!(403, "Your role cannot change checklists.");
     }
     let done = !item.done;
-    update!(item {
-        done: done,
-    })
-    .await?;
+    update!(item { done: done }).await?;
     Ok(Redirect::route(index, ()))
 }
 

@@ -4,8 +4,8 @@ use laravel::auth::RedirectIfAuthenticated;
 
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
-    admin, ai, api_keys, billing, customers, files, portal, quotes, work_orders, invitations, notifications, organizations, search, webhooks,
-    workflows,
+    admin, ai, api_keys, billing, customers, files, invitations, notifications, organizations, portal, quotes, search,
+    webhooks, work_orders, workflows,
 };
 use crate::http::handlers::{auth, dashboard, health, passwords, profile, projects, showcase, verification, welcome};
 
@@ -66,7 +66,10 @@ pub fn routes(route: &mut Router) {
         route.get("/work-orders", work_orders::index);
         route.post("/work-orders", work_orders::store);
         route.post("/work-orders/{work_order}/transition", work_orders::transition);
-        route.post("/checklist/{work_order_checklist_item}/toggle", work_orders::toggle_item);
+        route.post(
+            "/checklist/{work_order_checklist_item}/toggle",
+            work_orders::toggle_item,
+        );
         route.get("/field", work_orders::field);
         route.get("/workflows", workflows::index);
         route.get("/search", search::api_search);

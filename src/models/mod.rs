@@ -9,13 +9,13 @@ mod audit_log;
 #[cfg(feature = "pro")]
 mod customer;
 #[cfg(feature = "pro")]
-mod nexus;
-#[cfg(feature = "pro")]
 mod incoming_webhook_event;
 #[cfg(feature = "pro")]
 mod invitation;
 #[cfg(feature = "pro")]
 mod membership;
+#[cfg(feature = "pro")]
+mod nexus;
 #[cfg(feature = "pro")]
 mod notification_preference;
 #[cfg(feature = "pro")]
@@ -44,13 +44,13 @@ pub use audit_log::AuditLog;
 #[cfg(feature = "pro")]
 pub use customer::{Customer, CustomerFactory};
 #[cfg(feature = "pro")]
-pub use nexus::{CustomerContact, PortalToken, Quote, QuoteItem, ServiceLocation, WorkOrder, WorkOrderChecklistItem};
-#[cfg(feature = "pro")]
 pub use incoming_webhook_event::IncomingWebhookEvent;
 #[cfg(feature = "pro")]
 pub use invitation::OrganizationInvitation;
 #[cfg(feature = "pro")]
 pub use membership::{OrganizationMembership, OrganizationMembershipFactory};
+#[cfg(feature = "pro")]
+pub use nexus::{CustomerContact, PortalToken, Quote, QuoteItem, ServiceLocation, WorkOrder, WorkOrderChecklistItem};
 #[cfg(feature = "pro")]
 pub use notification_preference::NotificationPreference;
 #[cfg(feature = "pro")]
