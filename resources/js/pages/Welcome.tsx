@@ -1,276 +1,377 @@
-import { useEffect, useState } from 'react';
-
-import { detectLocale, locales, saveLocale, t, type Locale } from '../i18n';
-
 interface Props {
-    laravelVersion: string;
-    capability_total: number;
-    capability_available: number;
-    gumroad_url: string | null;
+    laravelVersion?: string;
 }
 
-const DONATE_EXAMPLES = [
-    { revenue: 'US$5,000/mo', due: 'US$0', note: 'Below the threshold — free, nothing to report.' },
-    { revenue: 'US$30,000/mo', due: 'US$300/mo', note: '1% of that month’s gross revenue.' },
-    { revenue: 'US$100,000/mo', due: 'US$1,000/mo', note: 'Self-reported, in good faith. No DRM, no phone-home.' },
+const METRICS = [
+    { label: 'Revenue This Month', value: 'R$ 24.580', delta: '↑ 18.6% vs last month', up: true },
+    { label: 'Completed Jobs', value: '87', delta: '↑ 12.4% vs last month', up: true },
+    { label: 'Pending Payouts', value: 'R$ 3.420', delta: '↓ 4.3% vs last month', up: false },
+    { label: 'Active Crew', value: '6', delta: '— 0% vs last month', up: true },
 ];
 
-const SKIP_LIST = [
-    ['Authentication & sessions', 'Register, login, verification, password reset — already wired and tested.'],
-    ['Organizations & RBAC', 'Multi-tenancy with membership-proven isolation and five roles.'],
-    ['Billing that activates itself', 'Stripe hosted checkout; signed webhooks drive the subscription state machine.'],
-    ['Usage metering', 'Idempotent per-tenant counters with plan limits enforced before calls.'],
-    ['Durable workflows', 'Onboarding, trials, export and deletion that survive worker restarts.'],
-    ['Admin, audit & API keys', 'Platform console, append-only audit trail, hashed keys shown exactly once.'],
+const TREND = [42, 48, 55, 61, 67, 64, 71, 68];
+const STAFF = [
+    { name: 'Alex K.', value: 7850 },
+    { name: 'Maria L.', value: 6420 },
+    { name: 'Devon P.', value: 5230 },
+    { name: 'Sam R.', value: 5080 },
 ];
 
-const CODE_SAMPLE = `// Steps persist; the sleep survives restarts.
-#[workflow]
-impl OnboardUser {
-    async fn handle(self, run: &Run) -> Result<()> {
-        run.step("provision initial organization", …).await?;
-        run.sleep(3.days()).await?;
-        let projects = run.step("count projects", …).await?;
-        if projects == 0 {
-            run.step("flag getting-started tips", …).await?;
-        }
-        Ok(())
-    }
-}`;
+const FEATURES = [
+    ['CRM completo', 'Clientes PF/PJ, contatos, locais de atendimento, histórico e pipeline comercial.'],
+    ['Orçamentos que convertem', 'Proposta aprovada vira ordem de serviço ou contrato — uma única vez, sem duplicar.'],
+    [
+        'Ordens de serviço com checklist',
+        'A OS não conclui com item obrigatório pendente. Templates prontos para CFTV, redes e manutenção.',
+    ],
+    ['Manutenção preventiva automática', 'Contratos geram ordens recorrentes sozinhos, com alerta de atraso.'],
+    [
+        'App do técnico (PWA)',
+        'Agenda do dia, checklist, fotos e relatório no celular — feito para campo, não para escritório.',
+    ],
+    ['Portal do cliente', 'Seu cliente aprova orçamento, acompanha serviços e baixa relatórios sem ligar para você.'],
+    [
+        'Financeiro sem planilha',
+        'A receber, a pagar, fluxo de caixa e margem por contrato, em centavos — nada de float.',
+    ],
+    [
+        'Automações e IA',
+        'Workflows duráveis e assistente com dados autorizados da sua empresa, com custo controlado por plano.',
+    ],
+];
 
-export default function Welcome({ laravelVersion, capability_total, capability_available, gumroad_url }: Props) {
-    const [locale, setLocale] = useState<Locale>('en-US');
+const PLANS = [
+    {
+        name: 'Starter',
+        price: 'R$ 79/mês',
+        features: ['Até 3 usuários', 'CRM e orçamentos', 'Chamados e ordens de serviço', 'Agenda e portal do cliente'],
+    },
+    {
+        name: 'Professional',
+        price: 'R$ 199/mês',
+        features: [
+            'Até 15 usuários',
+            'Tudo do Starter',
+            'Contratos e manutenção preventiva',
+            'Equipamentos, estoque e cobranças',
+            'Automações predefinidas',
+        ],
+    },
+    {
+        name: 'Business',
+        price: 'R$ 399/mês',
+        features: [
+            'Até 30 usuários',
+            'Tudo do Professional',
+            'Multi-filiais e automações avançadas',
+            'Assistente de IA e API pública',
+            'Relatórios avançados',
+        ],
+    },
+];
 
-    useEffect(() => {
-        setLocale(detectLocale());
-    }, []);
-
-    const changeLocale = (next: Locale) => {
-        setLocale(next);
-        saveLocale(next);
-    };
-
-    const buyHref = gumroad_url ?? '#early-access';
-
+export default function Welcome(_props: Props) {
     return (
-        <div className="min-h-screen bg-[#0F172A] font-sans text-slate-50 antialiased">
+        <div className="min-h-screen bg-[#0B0B1A] font-sans text-zinc-100 antialiased">
             <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-                <span className="font-semibold tracking-tight">Laravel Rust SaaS Kit</span>
-                <nav className="flex items-center gap-5 text-sm text-slate-400" aria-label="Main">
-                    <a href="/features" className="hover:text-white">
-                        Features
+                <span className="flex items-center gap-2 font-semibold tracking-tight">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 font-bold text-white">
+                        N
+                    </span>
+                    Nexus Service
+                </span>
+                <nav className="flex items-center gap-5 text-sm text-zinc-400" aria-label="Main">
+                    <a href="#recursos" className="hover:text-white">
+                        Recursos
                     </a>
-                    <a href="/docs" className="hover:text-white">
-                        Docs
+                    <a href="#campo" className="hover:text-white">
+                        App do técnico
                     </a>
-                    <a href="/dashboard" className="hover:text-white">
-                        Live demo
+                    <a href="#planos" className="hover:text-white">
+                        Planos
                     </a>
-                    <label className="sr-only" htmlFor="locale">
-                        Language
-                    </label>
-                    <select
-                        id="locale"
-                        value={locale}
-                        onChange={(e) => changeLocale(e.target.value as Locale)}
-                        className="rounded-md border border-slate-700 bg-transparent px-2 py-1 text-xs"
+                    <a
+                        href="/login"
+                        className="rounded-lg bg-violet-600 px-4 py-2 font-medium text-white hover:bg-violet-500"
                     >
-                        {locales.map((l) => (
-                            <option key={l.id} value={l.id}>
-                                {l.label}
-                            </option>
-                        ))}
-                    </select>
+                        Entrar
+                    </a>
                 </nav>
             </header>
 
             <main className="mx-auto max-w-6xl px-6">
-                {/* Asymmetric hero: copy left, real code right. */}
-                <section className="grid items-center gap-10 py-14 lg:grid-cols-5">
-                    <div className="lg:col-span-3">
-                        <p className="text-xs font-medium tracking-widest text-slate-400 uppercase">
-                            Built on Laravel for Rust v{laravelVersion} · Independent product, not affiliated with the
-                            Laravel team
+                {/* Hero + dashboard preview, in the language of the reference design */}
+                <section className="grid items-center gap-10 py-12 lg:grid-cols-5">
+                    <div className="lg:col-span-2">
+                        <p className="text-xs font-medium tracking-widest text-violet-300 uppercase">
+                            Field Service Management
                         </p>
                         <h1 className="mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">
-                            Ship your SaaS in Rust. Skip rebuilding the foundations.
+                            Manage your service business. Automate your operations.
                         </h1>
-                        <p className="mt-4 max-w-xl text-slate-400">
-                            {t(locale, 'tagline')} Auth, organizations, billing, durable workflows, admin and an AI
-                            gateway — {capability_available} of {capability_total} capabilities implemented and covered
-                            by automated tests, running in the live demo.
+                        <p className="mt-4 text-zinc-400">
+                            Clientes, orçamentos, contratos, ordens de serviço, técnicos em campo e cobranças em uma
+                            única plataforma — sem planilha, sem grupo de WhatsApp, sem esquecer manutenção.
                         </p>
                         <div className="mt-8 flex flex-wrap gap-3">
                             <a
-                                href="/dashboard"
-                                className="rounded-lg bg-[#22C55E] px-5 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-green-400"
+                                href="/login"
+                                className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
                             >
-                                {t(locale, 'viewDemo')}
+                                Ver a demonstração
                             </a>
                             <a
-                                href={buyHref}
-                                className="rounded-lg border border-slate-600 px-5 py-2.5 text-sm font-medium hover:border-slate-400"
+                                href="#planos"
+                                className="rounded-lg border border-zinc-700 px-5 py-2.5 text-sm font-medium hover:border-zinc-500"
                             >
-                                Get the kit
+                                Ver planos
                             </a>
                         </div>
-                        <p className="mt-4 text-xs text-slate-500">
-                            Demo account: demo@example.com · Release benchmark: p95 5.99 ms over 900 requests, 0
-                            failures (lightweight endpoints — scope in benchmarks/).
+                        <p className="mt-4 text-xs text-zinc-500">
+                            Demo: demo@example.com · números abaixo são dados de demonstração identificados.
                         </p>
                     </div>
-                    <div className="lg:col-span-2">
-                        <div className="rounded-xl border border-slate-700 bg-[#1B2336] shadow-2xl">
-                            <div className="border-b border-slate-700 px-4 py-2 font-mono text-xs text-slate-400">
-                                src/workflows/onboard_user.rs
-                            </div>
-                            <pre className="overflow-x-auto p-4 font-mono text-[11px] leading-6 text-slate-300">
-                                {CODE_SAMPLE}
-                            </pre>
-                        </div>
-                    </div>
-                </section>
 
-                <section className="border-t border-slate-800 py-14">
-                    <h2 className="text-2xl font-semibold tracking-tight">What you don’t rebuild</h2>
-                    <dl className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-2">
-                        {SKIP_LIST.map(([title, body]) => (
-                            <div key={title}>
-                                <dt className="font-medium text-slate-100">{title}</dt>
-                                <dd className="mt-1 text-sm leading-6 text-slate-400">{body}</dd>
+                    <div className="lg:col-span-3" aria-label="Pré-visualização do painel (dados demo)">
+                        <div className="rounded-2xl border border-white/10 bg-[#12122B] p-5 shadow-2xl">
+                            <div className="flex items-center justify-between">
+                                <h2 className="font-semibold">Income &amp; Analytics</h2>
+                                <span className="rounded-md border border-white/10 px-2 py-1 text-xs text-zinc-400">
+                                    May 12 – Jun 8 (demo)
+                                </span>
                             </div>
-                        ))}
-                    </dl>
-                    <p className="mt-8 text-sm text-slate-400">
-                        Every item is verifiable: see the{' '}
-                        <a href="/features" className="text-green-400 underline">
-                            capability matrix
-                        </a>
-                        , the{' '}
-                        <a href="/docs" className="text-green-400 underline">
-                            documentation
-                        </a>
-                        , or run it in the{' '}
-                        <a href="/dashboard" className="text-green-400 underline">
-                            live demo
-                        </a>
-                        .
-                    </p>
-                </section>
-
-                <section className="border-t border-slate-800 py-14">
-                    <h2 className="text-2xl font-semibold tracking-tight">Fair-code pricing, in plain math</h2>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                        One license for the whole kit. In months where revenue from apps built with the kit exceeds
-                        US$10,000, you donate 1% of that month’s gross revenue to the project. There is no paid edition
-                        and nothing is charged on this page.
-                    </p>
-                    <div className="mt-8 overflow-x-auto">
-                        <table className="w-full min-w-lg text-left text-sm">
-                            <thead>
-                                <tr className="border-b border-slate-700 text-slate-400">
-                                    <th className="py-2 pr-4 font-medium">Your revenue</th>
-                                    <th className="py-2 pr-4 font-medium">Donation due</th>
-                                    <th className="py-2 font-medium">How it works</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {DONATE_EXAMPLES.map((row) => (
-                                    <tr key={row.revenue} className="border-b border-slate-800">
-                                        <td className="py-3 pr-4 font-mono text-slate-100">{row.revenue}</td>
-                                        <td className="py-3 pr-4 font-mono text-green-400">{row.due}</td>
-                                        <td className="py-3 text-slate-400">{row.note}</td>
-                                    </tr>
+                            <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                                {METRICS.map((m) => (
+                                    <div key={m.label} className="rounded-xl bg-white/5 p-3">
+                                        <p className="text-[11px] text-zinc-400">{m.label}</p>
+                                        <p className="mt-1 text-lg font-semibold">{m.value}</p>
+                                        <p className={`text-[11px] ${m.up ? 'text-violet-300' : 'text-zinc-500'}`}>
+                                            {m.delta}
+                                        </p>
+                                    </div>
                                 ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-
-                <section className="border-t border-slate-800 py-14">
-                    <h2 className="text-2xl font-semibold tracking-tight">Build it yourself, or start here</h2>
-                    <div className="mt-8 grid gap-8 sm:grid-cols-2">
-                        <div>
-                            <h3 className="font-medium text-slate-300">From scratch</h3>
-                            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-slate-400">
-                                <li>Weeks of auth, tenancy and billing glue before your first feature.</li>
-                                <li>Webhook signature, idempotency and state bugs discovered in production.</li>
-                                <li>Security surface you must audit alone, tenant by tenant.</li>
-                            </ul>
+                            </div>
+                            <div className="mt-4 rounded-xl bg-white/5 p-4">
+                                <div className="flex items-center justify-between">
+                                    <p className="text-sm font-medium">Revenue Trend</p>
+                                    <span className="text-xs text-zinc-500">Weekly</span>
+                                </div>
+                                <div className="mt-3 flex h-28 items-end gap-2">
+                                    {TREND.map((v, i) => (
+                                        <div
+                                            key={i}
+                                            className="flex-1 rounded-t bg-gradient-to-t from-violet-700/70 to-cyan-400/70"
+                                            style={{ height: `${v}%` }}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                                <div className="rounded-xl bg-white/5 p-4">
+                                    <p className="text-sm font-medium">Income by Staff</p>
+                                    <ul className="mt-3 space-y-2">
+                                        {STAFF.map((s) => (
+                                            <li key={s.name} className="text-xs">
+                                                <span className="flex justify-between text-zinc-400">
+                                                    <span>{s.name}</span>
+                                                    <span className="text-zinc-200">
+                                                        R$ {s.value.toLocaleString('pt-BR')}
+                                                    </span>
+                                                </span>
+                                                <span className="mt-1 block h-2 rounded bg-white/10">
+                                                    <span
+                                                        className="block h-2 rounded bg-violet-500"
+                                                        style={{ width: `${(s.value / 7850) * 100}%` }}
+                                                    />
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                                <div className="rounded-xl bg-white/5 p-4">
+                                    <p className="text-sm font-medium">Jobs by Type</p>
+                                    <div className="mt-3 flex items-center gap-3">
+                                        <div
+                                            className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full"
+                                            style={{
+                                                background:
+                                                    'conic-gradient(#7C3AED 0 40%, #2563EB 40% 70%, #14B8A6 70% 90%, #EC4899 90% 100%)',
+                                            }}
+                                        >
+                                            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#12122B] text-center">
+                                                <span>
+                                                    <strong className="block text-sm">87</strong>
+                                                    <span className="text-[9px] text-zinc-400">Total Jobs</span>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <ul className="space-y-1 text-xs text-zinc-400">
+                                            <li>● Instalação CFTV — 40%</li>
+                                            <li>● Manutenção — 30%</li>
+                                            <li>● Redes — 20%</li>
+                                            <li>● Controle de acesso — 10%</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <h3 className="font-medium text-green-400">With this kit</h3>
-                            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-slate-300">
-                                <li>97 automated tests covering tenancy, billing, workflows and security gates.</li>
-                                <li>
-                                    Stripe proven end-to-end in sandbox: checkout paid, webhooks signed, plan activated.
-                                </li>
-                                <li>Customer modules live outside the core — upgrades stay possible.</li>
-                            </ul>
-                        </div>
                     </div>
                 </section>
 
-                <section id="early-access" className="border-t border-slate-800 py-14">
-                    <h2 className="text-2xl font-semibold tracking-tight">Get the kit</h2>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                        The full source is open under the fair-code license. Commercial distribution runs through
-                        Gumroad (merchant of record, global taxes handled there).
-                    </p>
-                    <div className="mt-6 flex flex-wrap gap-3">
-                        <a
-                            href={buyHref}
-                            className="rounded-lg bg-[#22C55E] px-5 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-green-400"
-                        >
-                            {gumroad_url ? 'Buy on Gumroad' : t(locale, 'earlyAccess')}
-                        </a>
-                        <a
-                            href="/docs/getting-the-kit"
-                            className="rounded-lg border border-slate-600 px-5 py-2.5 text-sm font-medium hover:border-slate-400"
-                        >
-                            After you buy: activation guide
-                        </a>
-                    </div>
-                    {!gumroad_url && (
-                        <p className="mt-3 text-xs text-slate-500">
-                            Checkout opens at launch; the button joins Early Access until the product page is live.
-                        </p>
-                    )}
-                </section>
-
-                <section className="border-t border-slate-800 py-14">
-                    <h2 className="text-2xl font-semibold tracking-tight">Questions</h2>
-                    <dl className="mt-6 space-y-6">
-                        {[
-                            [
-                                'Is it really open source?',
-                                'It is fair-code: source-available under one license with a revenue donation clause. We say so openly — it is not OSI-approved open source.',
-                            ],
-                            [
-                                'What do I pay to start?',
-                                'Nothing. The clause only applies in months above US$10,000 of attributable revenue.',
-                            ],
-                            [
-                                'Can I see it working first?',
-                                'Yes — the live demo is the real app: billing, files, webhooks, AI and workflows run against real data.',
-                            ],
-                            [
-                                'What if Laravel for Rust changes?',
-                                'The kit pins laravel-rust 0.1.4 and documents its upgrade guides; customer code stays outside the core.',
-                            ],
-                        ].map(([q, a]) => (
-                            <div key={q}>
-                                <dt className="font-medium">{q}</dt>
-                                <dd className="mt-1 text-sm leading-6 text-slate-400">{a}</dd>
+                <section id="recursos" className="border-t border-white/10 py-14">
+                    <h2 className="text-2xl font-semibold tracking-tight">
+                        Tudo que hoje está espalhado, em um só lugar
+                    </h2>
+                    <dl className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-2">
+                        {FEATURES.map(([title, body]) => (
+                            <div key={title}>
+                                <dt className="font-medium text-violet-200">{title}</dt>
+                                <dd className="mt-1 text-sm leading-6 text-zinc-400">{body}</dd>
                             </div>
                         ))}
                     </dl>
+                </section>
+
+                {/* Field app — light section, like the reference */}
+                <section id="campo" className="-mx-6 bg-zinc-100 px-6 py-14 text-zinc-900">
+                    <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-2">
+                        <div>
+                            <h2 className="text-2xl font-semibold tracking-tight">Feito para quem está no campo</h2>
+                            <p className="mt-3 text-sm leading-6 text-zinc-600">
+                                O técnico abre o dia no celular: ordens agendadas, checklist por toque, fotos do
+                                serviço, anotações e conclusão com aprovação do cliente. Nada de papel, nada de
+                                "chegando na empresa eu lanço".
+                            </p>
+                            <ol className="mt-6 space-y-3 text-sm">
+                                {[
+                                    ['Work Completed', 'O técnico executa e marca o checklist item a item.'],
+                                    ['Proof Submitted', 'Fotos, notas e relatório sobem na hora.'],
+                                    ['Verified', 'A central confere as evidências.'],
+                                    ['Approved', 'Cliente aprova e a ordem fecha — com histórico.'],
+                                ].map(([t, b], i) => (
+                                    <li key={t} className="flex gap-3">
+                                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
+                                            {i + 1}
+                                        </span>
+                                        <span>
+                                            <strong>{t}</strong> — {b}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ol>
+                        </div>
+                        <div className="mx-auto w-full max-w-xs rounded-[2rem] border border-zinc-200 bg-white p-4 shadow-xl">
+                            <p className="text-xs font-medium text-zinc-500">Task #OS-1048 · Instalação de câmeras</p>
+                            <p className="mt-1 font-semibold">Condomínio Vista Alegre</p>
+                            <span className="mt-2 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                                Em andamento
+                            </span>
+                            <ul className="mt-4 space-y-2 text-sm">
+                                {[
+                                    'Câmeras montadas e apontadas',
+                                    'Cabeamento testado',
+                                    'NVR gravando',
+                                    'Acesso remoto testado',
+                                ].map((item, i) => (
+                                    <li
+                                        key={item}
+                                        className="flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2"
+                                    >
+                                        <span
+                                            className={`flex h-5 w-5 items-center justify-center rounded text-xs ${i < 3 ? 'bg-emerald-500 text-white' : 'border border-zinc-300'}`}
+                                        >
+                                            {i < 3 ? '✓' : ''}
+                                        </span>
+                                        {item}
+                                    </li>
+                                ))}
+                            </ul>
+                            <button className="mt-4 w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white">
+                                Submit for Review
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                {/* Customer portal — light blue, like the reference */}
+                <section className="py-14">
+                    <div className="grid items-center gap-10 lg:grid-cols-2">
+                        <div className="rounded-2xl bg-white p-5 text-zinc-900 shadow-xl">
+                            <p className="text-xs font-medium tracking-wide text-blue-600 uppercase">Customer Portal</p>
+                            <h3 className="mt-1 font-semibold">Welcome back</h3>
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                                <div className="rounded-xl border border-zinc-200 p-3">
+                                    <p className="text-xs font-medium text-zinc-500">Recent Orders</p>
+                                    <ul className="mt-2 space-y-1 text-xs">
+                                        <li>
+                                            OS-2026-0015 · <span className="text-emerald-600">Completed</span>
+                                        </li>
+                                        <li>
+                                            OS-2026-0014 · <span className="text-blue-600">In progress</span>
+                                        </li>
+                                        <li>
+                                            OS-2026-0013 · <span className="text-emerald-600">Completed</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                                <div className="rounded-xl border border-zinc-200 p-3">
+                                    <p className="text-xs font-medium text-zinc-500">Proposals</p>
+                                    <ul className="mt-2 space-y-1 text-xs">
+                                        <li>16 câmeras — aguardando aprovação</li>
+                                        <li>Contrato anual — aprovado</li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <div className="mt-3 rounded-xl bg-blue-700 p-4 text-white">
+                                <p className="text-sm font-medium">Need help?</p>
+                                <p className="text-xs text-blue-200">Nosso time responde em horário comercial.</p>
+                            </div>
+                        </div>
+                        <div>
+                            <h2 className="text-2xl font-semibold tracking-tight">Seu cliente se atende sozinho</h2>
+                            <p className="mt-3 text-sm leading-6 text-zinc-400">
+                                Cada cliente ganha um portal próprio: aprova orçamentos, acompanha ordens de serviço,
+                                baixa relatórios técnicos e consulta cobranças. Menos ligação e WhatsApp para a sua
+                                equipe — e o cliente enxerga profissionalismo, não improviso.
+                            </p>
+                            <a
+                                href="/login"
+                                className="mt-6 inline-block rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+                            >
+                                Experimentar a demo
+                            </a>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="planos" className="border-t border-white/10 py-14">
+                    <h2 className="text-2xl font-semibold tracking-tight">Planos</h2>
+                    <p className="mt-2 text-sm text-zinc-400">
+                        Preços experimentais e configuráveis — nada fica gravado no código.
+                    </p>
+                    <div className="mt-8 grid gap-4 md:grid-cols-3">
+                        {PLANS.map((plan) => (
+                            <article key={plan.name} className="rounded-2xl border border-white/10 bg-[#12122B] p-5">
+                                <h3 className="font-medium text-violet-200">{plan.name}</h3>
+                                <p className="mt-1 text-xl font-semibold">{plan.price}</p>
+                                <ul className="mt-4 space-y-1.5 text-sm text-zinc-400">
+                                    {plan.features.map((f) => (
+                                        <li key={f}>• {f}</li>
+                                    ))}
+                                </ul>
+                            </article>
+                        ))}
+                    </div>
+                    <p className="mt-6 text-xs text-zinc-500">
+                        Enterprise: limites personalizados, integrações especiais e implantação dedicada — fale com a
+                        gente.
+                    </p>
                 </section>
             </main>
 
-            <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-500">
-                Laravel Rust SaaS Kit — fair-code: 1% donation in months above US$10,000 revenue (draft license, legal
-                review pending). Independent product, not affiliated with the Laravel team.
+            <footer className="border-t border-white/10 py-6 text-center text-xs text-zinc-500">
+                Nexus Service — Manage your service business. Automate your operations. Grow your recurring revenue.
+                Construído sobre o Laravel Rust SaaS Kit.
             </footer>
         </div>
     );

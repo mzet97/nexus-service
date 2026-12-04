@@ -20,10 +20,18 @@ interface Checklist {
     has_subscription: boolean;
 }
 
+interface Metrics {
+    customers: number;
+    open_work_orders: number;
+    completed_work_orders: number;
+    approved_quotes_cents: number;
+}
+
 interface Props {
     name: string;
     projects: Project[];
     checklist?: Checklist;
+    metrics?: Metrics;
     organization_id?: number;
     locale?: Locale;
 }
@@ -37,7 +45,7 @@ const TOUR: { key: keyof Checklist; label: string; href: string }[] = [
     { key: 'has_subscription', label: 'Start a subscription', href: '/billing' },
 ];
 
-export default function Dashboard({ name, projects, checklist, organization_id, locale = 'en-US' }: Props) {
+export default function Dashboard({ name, projects, checklist, metrics, organization_id, locale = 'en-US' }: Props) {
     // Live updates (SPEC-020): reload when the organization channel
     // reports a new project or member. Guests never reach this page.
     useEcho(organization_id ? `organizations.${organization_id}` : 'noop', 'ProjectCreated', () => {
@@ -65,6 +73,27 @@ export default function Dashboard({ name, projects, checklist, organization_id, 
                         </Link>
                     </nav>
                 </header>
+
+                {metrics && (
+                    <section aria-label="Business metrics" className="mt-8 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                        {[
+                            ['Customers', String(metrics.customers)],
+                            ['Open work orders', String(metrics.open_work_orders)],
+                            ['Completed jobs', String(metrics.completed_work_orders)],
+                            [
+                                'Approved quotes',
+                                new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                                    metrics.approved_quotes_cents / 100,
+                                ),
+                            ],
+                        ].map(([label, value]) => (
+                            <div key={label} className="rounded-xl bg-violet-600/10 p-4 dark:bg-violet-500/10">
+                                <p className="text-xs text-zinc-500">{label}</p>
+                                <p className="mt-1 text-xl font-semibold">{value}</p>
+                            </div>
+                        ))}
+                    </section>
+                )}
 
                 {checklist && (
                     <section

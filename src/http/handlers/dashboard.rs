@@ -43,9 +43,29 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
             .count().await? > 0,
     });
 
+    // Nexus business metrics, computed live from tenant data.
+    let metrics = serde_json::json!({
+        "customers": crate::models::Customer::query()
+            .filter(crate::models::Customer::organization_id.eq(org_id))
+            .count().await?,
+        "open_work_orders": crate::models::WorkOrder::query()
+            .filter(crate::models::WorkOrder::organization_id.eq(org_id)
+                & crate::models::WorkOrder::status.ne("completed")
+                & crate::models::WorkOrder::status.ne("canceled"))
+            .count().await?,
+        "completed_work_orders": crate::models::WorkOrder::query()
+            .filter(crate::models::WorkOrder::organization_id.eq(org_id)
+                & crate::models::WorkOrder::status.eq("completed"))
+            .count().await?,
+        "approved_quotes_cents": crate::models::Quote::query()
+            .filter(crate::models::Quote::organization_id.eq(org_id)
+                & crate::models::Quote::status.eq("approved"))
+            .get().await?.iter().map(|q| q.total_cents).sum::<i64>(),
+    });
+
     Ok(inertia::render(
         "Dashboard",
-        props! { "name" => &user.name, projects, checklist, "organization_id" => tenant.organization.id, "locale" => crate::http::handlers::profile::locale_for(&user).await },
+        props! { "name" => &user.name, projects, checklist, metrics, "organization_id" => tenant.organization.id, "locale" => crate::http::handlers::profile::locale_for(&user).await },
     ))
 }
 
