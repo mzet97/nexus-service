@@ -1,0 +1,15 @@
+.git
+.github
+target
+node_modules
+dist
+public/build
+public/rustdoc
+test-results
+.env
+.env.*
+!.env.example
+storage
+bootstrap/ssr
+docs/screenshots
+design-system

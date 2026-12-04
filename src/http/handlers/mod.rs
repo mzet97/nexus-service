@@ -1,0 +1,59 @@
+#[cfg(feature = "pro")]
+/// Admin.
+pub mod admin;
+#[cfg(feature = "pro")]
+/// Ai.
+pub mod ai;
+#[cfg(feature = "pro")]
+/// Api keys.
+pub mod api_keys;
+/// Auth.
+pub mod auth;
+#[cfg(feature = "pro")]
+/// Billing.
+pub mod billing;
+/// Dashboard.
+pub mod dashboard;
+#[cfg(feature = "pro")]
+pub mod customers;
+#[cfg(feature = "pro")]
+/// Files.
+pub mod files;
+/// Health.
+pub mod health;
+#[cfg(feature = "pro")]
+/// Invitations.
+pub mod invitations;
+#[cfg(feature = "pro")]
+/// Members.
+pub mod members;
+#[cfg(feature = "pro")]
+/// Notifications.
+pub mod notifications;
+#[cfg(feature = "pro")]
+/// Organizations.
+pub mod organizations;
+/// Passwords.
+pub mod passwords;
+/// Profile.
+pub mod profile;
+/// Projects.
+pub mod projects;
+#[cfg(feature = "pro")]
+/// Search.
+pub mod search;
+/// Showcase.
+pub mod showcase;
+#[cfg(feature = "pro")]
+/// Stripe webhooks.
+pub mod stripe_webhooks;
+/// Verification.
+pub mod verification;
+#[cfg(feature = "pro")]
+/// Webhooks.
+pub mod webhooks;
+/// Welcome.
+pub mod welcome;
+#[cfg(feature = "pro")]
+/// Workflows.
+pub mod workflows;

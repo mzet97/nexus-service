@@ -1,0 +1,205 @@
+name: Release (CD)
+
+# Continuous delivery: pushing a version tag (vX.Y.Z) verifies the tree,
+# packages both editions, publishes a GitHub Release with checksums and
+# uploads the crate to crates.io. Nothing here runs on ordinary pushes.
+on:
+    push:
+        tags:
+            - 'v*.*.*'
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: 'Existing tag to release (e.g. v0.1.0)'
+                required: true
+
+permissions:
+    contents: write
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    verify:
+        name: Verify
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+
+            - name: Check formatting
+              run: cargo fmt --check
+
+            - name: Lint
+              run: cargo clippy --all-targets -- -D warnings
+
+            - name: Test (full build)
+              run: cargo test --locked
+
+            - name: Test Community edition (no Pro features)
+              run: cargo test --locked --no-default-features
+
+            - name: Licensing consistency audit
+              run: sh scripts/check-licensing.sh
+
+            - name: Documentation coverage audit (100% rustdoc)
+              run: sh scripts/check-docs.sh
+
+    package-and-release:
+        name: Package & GitHub Release
+        needs: verify
+        runs-on: ubuntu-latest
+        env:
+            GH_TOKEN: ${{ github.token }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Resolve tag
+              id: tag
+              run: |
+                  if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+                    echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Build release artifacts (Community + Full, checksums)
+              run: sh scripts/package-release.sh
+
+            - name: Create GitHub Release
+              run: |
+                  if gh release view "${{ steps.tag.outputs.value }}" >/dev/null 2>&1; then
+                      gh release upload "${{ steps.tag.outputs.value }}" \
+                          dist/early-access/*.tar.gz \
+                          dist/early-access/SHA256SUMS --clobber
+                  else
+                      gh release create "${{ steps.tag.outputs.value }}" \
+                          dist/early-access/*.tar.gz \
+                          dist/early-access/SHA256SUMS \
+                          --title "Laravel Rust SaaS Kit ${{ steps.tag.outputs.value }}" \
+                          --notes-file dist/early-access/RELEASE-NOTES.md
+                  fi
+
+    publish-crates-io:
+        name: Publish to crates.io
+        needs: verify
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - name: Publish crate (skip when this version already exists)
+              env:
+                  CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+              run: |
+                  VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+                  if curl -sf -A "laravel-rust-saas-kit-release" "https://crates.io/api/v1/crates/laravel-rust-saas-kit/${VERSION}" >/dev/null; then
+                      echo "laravel-rust-saas-kit ${VERSION} already on crates.io — skipping."
+                  else
+                      cargo publish --locked
+                  fi
+
+    cli-binaries:
+        name: CLI binaries (${{ matrix.target }})
+        needs: package-and-release
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: ubuntu-latest
+                      target: x86_64-unknown-linux-gnu
+                    - os: ubuntu-24.04-arm
+                      target: aarch64-unknown-linux-gnu
+                    - os: macos-15-intel
+                      target: x86_64-apple-darwin
+                    - os: macos-latest
+                      target: aarch64-apple-darwin
+                    - os: windows-latest
+                      target: x86_64-pc-windows-msvc
+        runs-on: ${{ matrix.os }}
+        env:
+            GH_TOKEN: ${{ github.token }}
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: ${{ matrix.target }}
+
+            - name: Resolve tag
+              id: tag
+              shell: bash
+              run: |
+                  if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+                    echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Build saas-kit CLI
+              run: cargo build --release --locked --bin saas-kit --target ${{ matrix.target }}
+
+            - name: Package (Unix)
+              if: runner.os != 'Windows'
+              shell: bash
+              run: |
+                  VERSION="${{ steps.tag.outputs.value }}"
+                  VERSION="${VERSION#v}"
+                  PKG="saas-kit-${VERSION}-${{ matrix.target }}"
+                  mkdir -p "dist-cli/${PKG}"
+                  cp "target/${{ matrix.target }}/release/saas-kit" "dist-cli/${PKG}/"
+                  cp LICENSE COMMERCIAL-LICENSE-FAQ.md "dist-cli/${PKG}/"
+                  tar -czf "dist-cli/${PKG}.tar.gz" -C dist-cli "${PKG}"
+
+            - name: Package (Windows)
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  $version = "${{ steps.tag.outputs.value }}" -replace '^v',''
+                  $pkg = "saas-kit-$version-${{ matrix.target }}"
+                  New-Item -ItemType Directory -Force "dist-cli/$pkg" | Out-Null
+                  Copy-Item "target/${{ matrix.target }}/release/saas-kit.exe" "dist-cli/$pkg/"
+                  Copy-Item LICENSE, COMMERCIAL-LICENSE-FAQ.md "dist-cli/$pkg/"
+                  Compress-Archive -Path "dist-cli/$pkg" -DestinationPath "dist-cli/$pkg.zip"
+
+            - name: Upload to GitHub Release
+              shell: bash
+              run: |
+                  # Upload only archive files (never the unpacked directory),
+                  # and retry: parallel matrix jobs edit the same release and
+                  # the API can reject concurrent edits.
+                  for attempt in 1 2 3 4 5; do
+                      ok=1
+                      for f in dist-cli/*.tar.gz dist-cli/*.zip; do
+                          [ -f "$f" ] || continue
+                          gh release upload "${{ steps.tag.outputs.value }}" "$f" --clobber || ok=0
+                      done
+                      [ "$ok" = "1" ] && exit 0
+                      echo "upload attempt ${attempt} failed; retrying..."
+                      sleep $((attempt * 15))
+                  done
+                  exit 1

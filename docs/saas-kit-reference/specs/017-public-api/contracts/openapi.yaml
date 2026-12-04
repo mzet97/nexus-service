@@ -1,0 +1,494 @@
+openapi: 3.1.0
+info:
+    title: Laravel Rust SaaS Kit API
+    version: 1.0.0
+    description: >
+        Versioned API. All /api/v1 routes require a bearer API token (only its
+        SHA-256 hash is stored). Errors: 401 guest, 403 forbidden role,
+        404 hidden tenant/unknown, 422 invalid input/state/limit.
+servers:
+    - url: /api
+security:
+    - bearerAuth: []
+paths:
+    '/version':
+        get:
+            security: []
+            summary: Framework version (public)
+            responses:
+                '200':
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    laravel:
+                                        type: string
+    '/capabilities':
+        get:
+            security: []
+            summary: Capability catalog with honest status (public)
+            responses:
+                '200':
+                    description: OK
+    '/v1/projects':
+        get:
+            summary: List projects of the caller's active tenant
+            responses:
+                '200':
+                    description: Project array
+                '401':
+                    description: Guest
+        post:
+            summary: Create a project (meters api.requests.monthly; honors Idempotency-Key)
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  required: false
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    maxLength: 255
+                                description:
+                                    type: string
+                                    nullable: true
+            responses:
+                '200':
+                    description: Created project
+                '403':
+                    description: Role cannot write projects
+                '422':
+                    description: Validation error or plan limit reached
+    '/v1/organizations/{organization}/invitations':
+        post:
+            summary: Invite a member by e-mail (token returned once)
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - email
+                            properties:
+                                email:
+                                    type: string
+                                    format: email
+                                role:
+                                    type: string
+                                    enum:
+                                        - admin
+                                        - billing
+                                        - member
+                                        - viewer
+            responses:
+                '200':
+                    description: Invitation id + one-time token + expiry
+                '403':
+                    description: Role cannot invite
+                '404':
+                    description: Organization hidden (not a member)
+    '/v1/organizations/{organization}/members/{organization_membership}/role':
+        patch:
+            summary: Change a member's role (owner only via transfer)
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+                - name: organization_membership
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - role
+                            properties:
+                                role:
+                                    type: string
+                                    enum:
+                                        - admin
+                                        - billing
+                                        - member
+                                        - viewer
+            responses:
+                '200':
+                    description: Updated role
+                '403':
+                    description: Cannot manage members
+                '404':
+                    description: Membership hidden under this organization
+                '422':
+                    description: Last owner or owner-via-role attempt
+    '/v1/organizations/{organization}/members/{organization_membership}':
+        delete:
+            summary: Remove a member (or leave, when self)
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+                - name: organization_membership
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Removed
+                '403':
+                    description: Cannot manage members
+                '404':
+                    description: Membership hidden under this organization
+                '422':
+                    description: Last owner cannot be removed
+    '/v1/organizations/{organization}/transfer-ownership':
+        post:
+            summary: Transfer ownership to an existing member
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - user_id
+                            properties:
+                                user_id:
+                                    type: integer
+            responses:
+                '200':
+                    description: New owner id
+                '403':
+                    description: Only the current owner can transfer
+                '422':
+                    description: Target is not a member or is already owner
+    '/v1/organizations/{organization}/deletion':
+        post:
+            summary: Request organization deletion (7-day grace workflow starts)
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Deletion requested with grace period
+                '403':
+                    description: Only the owner can delete the organization
+                '404':
+                    description: Organization hidden (not a member)
+    '/v1/organizations/{organization}/export':
+        post:
+            summary: Start a data-export workflow for the organization
+            parameters:
+                - name: organization
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Export started
+                '404':
+                    description: Organization hidden (not a member)
+    '/v1/files':
+        get:
+            summary: List the tenant's files
+            responses:
+                '200':
+                    description: File metadata array
+        post:
+            summary: Upload a file (base64 JSON body, plan byte limit enforced)
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                                - content_base64
+                            properties:
+                                name:
+                                    type: string
+                                    maxLength: 255
+                                content_base64:
+                                    type: string
+                                content_type:
+                                    type: string
+                                    nullable: true
+            responses:
+                '200':
+                    description: Stored file metadata
+                '403':
+                    description: Role cannot upload files
+                '422':
+                    description: Invalid name, invalid base64, or storage limit reached
+    '/v1/files/{stored_file}/download':
+        get:
+            summary: Get a 5-minute signed download URL for a private file
+            parameters:
+                - name: stored_file
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Signed URL
+                '404':
+                    description: File hidden (foreign tenant)
+    '/v1/files/{stored_file}':
+        delete:
+            summary: Delete a tenant file and its stored blob
+            parameters:
+                - name: stored_file
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Deleted
+                '404':
+                    description: File hidden (foreign tenant)
+    '/v1/search':
+        get:
+            summary: Tenant-filtered search over projects, files and organizations
+            parameters:
+                - name: q
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: Grouped results (foreign tenants never included)
+    '/v1/webhooks':
+        get:
+            summary: List the tenant's webhook endpoints (secrets never exposed)
+            responses:
+                '200':
+                    description: Endpoint array
+        post:
+            summary: Create a webhook endpoint (SSRF-validated, secret returned once)
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - url
+                            properties:
+                                url:
+                                    type: string
+                                    maxLength: 2048
+                                events:
+                                    type: string
+                                    nullable: true
+            responses:
+                '200':
+                    description: Endpoint id plus one-time secret
+                '403':
+                    description: Role cannot manage webhooks
+                '422':
+                    description: Destination rejected (SSRF policy)
+    '/v1/webhooks/{webhook_endpoint}':
+        delete:
+            summary: Delete a webhook endpoint
+            parameters:
+                - name: webhook_endpoint
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Deleted
+                '404':
+                    description: Endpoint hidden (foreign tenant)
+    '/v1/webhooks/{webhook_endpoint}/deliveries':
+        get:
+            summary: Latest deliveries for an endpoint
+            parameters:
+                - name: webhook_endpoint
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Delivery records
+                '404':
+                    description: Endpoint hidden (foreign tenant)
+    '/v1/api-keys':
+        get:
+            summary: List the tenant's API keys (hashes never exposed)
+            responses:
+                '200':
+                    description: Key metadata array
+        post:
+            summary: Create an API key (full token returned exactly once)
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    maxLength: 255
+                                scopes:
+                                    type: string
+                                    nullable: true
+                                expires_in_days:
+                                    type: integer
+                                    nullable: true
+            responses:
+                '200':
+                    description: Key id plus one-time token
+                '403':
+                    description: Role cannot manage API keys
+    '/v1/api-keys/{api_key}':
+        delete:
+            summary: Revoke an API key (immediate)
+            parameters:
+                - name: api_key
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Revoked
+                '404':
+                    description: Key hidden (foreign tenant)
+    '/v1/admin/users/{user}/flags':
+        get:
+            summary: List feature-flag states for a user (platform admin only)
+            parameters:
+                - name: user
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            responses:
+                '200':
+                    description: Flag states
+                '404':
+                    description: Not a platform admin (surface hidden)
+        put:
+            summary: Set a feature flag for a user (platform admin only, audited)
+            parameters:
+                - name: user
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                value:
+                                    nullable: true
+            responses:
+                '200':
+                    description: Updated flag state
+                '404':
+                    description: Unknown flag or not a platform admin
+    '/v1/billing/subscription':
+        get:
+            summary: Effective plan and subscription status
+            responses:
+                '200':
+                    description: plan_slug, status, provider
+    '/v1/billing/subscribe':
+        post:
+            summary: Start a trialing subscription on a plan
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - plan_slug
+                            properties:
+                                plan_slug:
+                                    type: string
+                                    enum:
+                                        - free
+                                        - starter
+                                        - professional
+                                        - business
+                                        - enterprise
+            responses:
+                '200':
+                    description: Subscription created (trialing)
+                '403':
+                    description: Role cannot manage billing
+                '422':
+                    description: Unknown plan
+                '503':
+                    description: No payment provider configured (production without Stripe)
+    '/v1/billing/cancel':
+        post:
+            summary: Cancel the current subscription (state machine enforced)
+            responses:
+                '200':
+                    description: Canceled
+                '403':
+                    description: Role cannot manage billing
+                '404':
+                    description: No subscription
+                '422':
+                    description: Illegal state transition
+components:
+    securitySchemes:
+        bearerAuth:
+            type: http
+            scheme: bearer

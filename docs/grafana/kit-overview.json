@@ -1,0 +1,28 @@
+{
+    "title": "Laravel Rust SaaS Kit — Overview (example)",
+    "uid": "kit-overview",
+    "schemaVersion": 39,
+    "panels": [
+        {
+            "title": "HTTP error rate",
+            "type": "timeseries",
+            "description": "From OTLP metrics exported by the app (OTEL_EXPORTER_OTLP_*). Wire your exporter before importing."
+        },
+        {
+            "title": "Latency p50/p95/p99",
+            "type": "timeseries",
+            "description": "http.server.duration histograms; no user/tenant labels by design."
+        },
+        {
+            "title": "Queue backlog & failed jobs",
+            "type": "timeseries",
+            "description": "Mirror of GET /api/v1/admin/metrics queue counters."
+        },
+        {
+            "title": "Workflow runs & failures",
+            "type": "timeseries",
+            "description": "workflow_runs totals; failed runs need operator review."
+        }
+    ],
+    "annotations": { "list": [] }
+}

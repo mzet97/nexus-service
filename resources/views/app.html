@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Laravel Rust SaaS Kit — Build your next SaaS with Rust</title>
+        <meta name="description" content="A commercial SaaS starter kit on Laravel for Rust: auth, organizations, billing, durable workflows, and admin — without rebuilding the foundations.">
+        <meta property="og:type" content="website">
+        <meta property="og:title" content="Laravel Rust SaaS Kit">
+        <meta property="og:description" content="Build your next SaaS with Rust, without rebuilding the foundations.">
+        <meta property="og:image" content="/og.png">
+        <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:image" content="/og.png">
+        <link rel="preconnect" href="https://fonts.bunny.net">
+        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600|jetbrains-mono:400,500">
+
+        {{ vite_react_refresh() }}
+        {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+        {{ inertia_head }}
+    </head>
+    <body class="bg-black text-zinc-100 antialiased">
+        {{ inertia }}
+    </body>
+</html>

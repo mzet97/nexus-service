@@ -1,0 +1,47 @@
+Laravel Rust SaaS Kit — Open Source License with Revenue Donation Clause
+DRAFT — SUBJECT TO LEGAL REVIEW. This is not yet a final legal text.
+
+Copyright (c) 2026 Laravel Rust SaaS Kit contributors
+
+1. Grant. You may use, copy, modify, merge, publish, distribute and
+   sublicense this software, and build and sell your own applications
+   with it, for any purpose, subject to the terms below.
+
+2. The US$10,000 rule. In any calendar month in which the gross revenue
+   attributable to applications built with this software exceeds
+   US$10,000 (ten thousand US dollars), you agree to donate 1% (one
+   percent) of that month's gross revenue to the project, every month
+   in which the threshold is exceeded.
+
+   - "Gross revenue attributable" means the revenue of the products or
+     services whose operation materially depends on this software,
+     before taxes and payment-processor fees are deducted by you.
+   - The donation is calculated per calendar month and is due within
+     30 days of that month's end.
+   - Donation channel, reporting format and any hardship or good-faith
+     adjustments are defined in COMMERCIAL-LICENSE-FAQ.md and may be
+     updated by the project with 90 days notice.
+
+3. No enforcement machinery. This license relies on good faith and
+   self-reporting. The software contains no DRM, no phone-home and no
+   remote license server, and your applications must never depend on
+   the project's infrastructure to run.
+
+4. Redistribution of the kit itself. You may redistribute this software
+   under this same license, preserving this notice. Selling or
+   re-licensing the Starter Kit itself as a competing product requires
+   prior written permission from the copyright holder.
+
+5. Trademarks. This license grants no trademark rights and claims no
+   affiliation with, certification by, or endorsement from the Laravel
+   team or any other third party.
+
+6. Warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+   BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY.
+
+Third-party components keep their own licenses (see
+THIRD_PARTY_NOTICES.md). This license applies only to the project's
+original code.

@@ -1,0 +1,21 @@
+# Community distribution is built with --no-default-features (Cargo
+# feature `pro` off). The generator additionally refuses to ship these:
+.env
+.git/
+target/
+node_modules/
+dist/
+test-results/
+LICENSE-PRO-DRAFT
+database/migrations/0001_01_01_000005_create_organizations_tables.rs
+database/migrations/0001_01_01_000006_create_workflow_tables.rs
+database/migrations/0001_01_01_000007_create_features_table.rs
+database/migrations/0001_01_01_000008_create_audit_logs_table.rs
+database/migrations/0001_01_01_000009_create_organization_invitations_table.rs
+database/migrations/0001_01_01_000010_create_subscriptions_table.rs
+database/migrations/0001_01_01_000011_create_usage_metering_tables.rs
+database/migrations/0001_01_01_000013_create_files_table.rs
+database/migrations/0001_01_01_000014_add_deletion_requested_at_to_organizations.rs
+database/migrations/0001_01_01_000015_create_api_keys_table.rs
+database/migrations/0001_01_01_000016_create_webhooks_tables.rs
+database/migrations/0001_01_01_000017_create_app_notifications_table.rs
