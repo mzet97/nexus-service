@@ -13,6 +13,7 @@ pub mod auth;
 /// Billing.
 pub mod billing;
 #[cfg(feature = "pro")]
+#[cfg(feature = "pro")]
 pub mod customers;
 /// Dashboard.
 pub mod dashboard;
@@ -35,11 +36,13 @@ pub mod notifications;
 pub mod organizations;
 /// Passwords.
 pub mod passwords;
+#[cfg(feature = "pro")]
 pub mod portal;
 /// Profile.
 pub mod profile;
 /// Projects.
 pub mod projects;
+#[cfg(feature = "pro")]
 pub mod quotes;
 #[cfg(feature = "pro")]
 /// Search.
@@ -56,6 +59,7 @@ pub mod verification;
 pub mod webhooks;
 /// Welcome.
 pub mod welcome;
+#[cfg(feature = "pro")]
 pub mod work_orders;
 #[cfg(feature = "pro")]
 /// Workflows.
