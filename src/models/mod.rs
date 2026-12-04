@@ -9,6 +9,8 @@ mod audit_log;
 #[cfg(feature = "pro")]
 mod customer;
 #[cfg(feature = "pro")]
+mod nexus;
+#[cfg(feature = "pro")]
 mod incoming_webhook_event;
 #[cfg(feature = "pro")]
 mod invitation;
@@ -41,6 +43,8 @@ pub use app_notification::AppNotification;
 pub use audit_log::AuditLog;
 #[cfg(feature = "pro")]
 pub use customer::{Customer, CustomerFactory};
+#[cfg(feature = "pro")]
+pub use nexus::{CustomerContact, PortalToken, Quote, QuoteItem, ServiceLocation, WorkOrder, WorkOrderChecklistItem};
 #[cfg(feature = "pro")]
 pub use incoming_webhook_event::IncomingWebhookEvent;
 #[cfg(feature = "pro")]

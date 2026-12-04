@@ -4,7 +4,7 @@ use laravel::auth::RedirectIfAuthenticated;
 
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
-    admin, ai, api_keys, billing, customers, files, invitations, notifications, organizations, search, webhooks,
+    admin, ai, api_keys, billing, customers, files, portal, quotes, work_orders, invitations, notifications, organizations, search, webhooks,
     workflows,
 };
 use crate::http::handlers::{auth, dashboard, health, passwords, profile, projects, showcase, verification, welcome};
@@ -13,6 +13,8 @@ use crate::http::handlers::{auth, dashboard, health, passwords, profile, project
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/features", showcase::features_page);
+    route.get("/portal/{token}", portal::show);
+    route.post("/portal/{token}/quotes/{quote}/decide", portal::decide);
     route.get("/docs", showcase::docs_index);
     route.get("/docs/{slug}", showcase::docs_show);
     route.get("/health/live", health::live);
@@ -56,6 +58,16 @@ pub fn routes(route: &mut Router) {
         route.get("/customers", customers::index);
         route.post("/customers", customers::store);
         route.delete("/customers/{customer}", customers::destroy);
+        route.get("/customers/{customer}/portal-token", portal::issue_token);
+        route.get("/quotes", quotes::index);
+        route.post("/quotes", quotes::store);
+        route.post("/quotes/{quote}/transition", quotes::transition);
+        route.post("/quotes/{quote}/convert", quotes::convert);
+        route.get("/work-orders", work_orders::index);
+        route.post("/work-orders", work_orders::store);
+        route.post("/work-orders/{work_order}/transition", work_orders::transition);
+        route.post("/checklist/{work_order_checklist_item}/toggle", work_orders::toggle_item);
+        route.get("/field", work_orders::field);
         route.get("/workflows", workflows::index);
         route.get("/search", search::api_search);
         route.get("/settings/webhooks", webhooks::web_page);

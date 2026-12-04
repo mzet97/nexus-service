@@ -6,6 +6,9 @@ import CommandPalette from '../components/CommandPalette';
 const nav = [
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/customers', label: 'Customers' },
+    { href: '/quotes', label: 'Quotes' },
+    { href: '/work-orders', label: 'Work Orders' },
+    { href: '/field', label: 'Field (PWA)' },
     { href: '/projects', label: 'Projects' },
     { href: '/organizations', label: 'Organizations' },
     { href: '/billing', label: 'Billing & Usage' },

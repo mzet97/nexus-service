@@ -14,6 +14,9 @@ pub mod auth;
 pub mod billing;
 #[cfg(feature = "pro")]
 pub mod customers;
+pub mod portal;
+pub mod quotes;
+pub mod work_orders;
 /// Dashboard.
 pub mod dashboard;
 #[cfg(feature = "pro")]
