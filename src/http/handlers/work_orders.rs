@@ -251,3 +251,32 @@ pub async fn tenant_order(tenant: &TenantContext, order: &WorkOrder) -> laravel:
     }
     Ok(())
 }
+
+/// Printable technical report for a completed (or any) work order.
+/// "PDF" is produced by the browser's print-to-PDF on this page.
+pub async fn report(user: Authenticated<User>, session: Session, order: WorkOrder) -> laravel::Result<Page> {
+    let tenant = active_tenant(&user, &session).await?;
+    tenant_order(&tenant, &order).await?;
+    let customer = crate::models::Customer::find(order.customer_id).await?;
+    let items = WorkOrderChecklistItem::query()
+        .filter(WorkOrderChecklistItem::work_order_id.eq(order.id))
+        .order_by(WorkOrderChecklistItem::id.asc())
+        .get()
+        .await?;
+
+    Ok(inertia::render(
+        "FieldService/Report",
+        props! {
+            order => json!({
+                "id": order.id, "title": order.title, "status": order.status,
+                "scheduled_for": order.scheduled_for, "report": order.report,
+            }),
+            customer => json!({ "name": customer.map(|c| c.name) }),
+            organization => &tenant.organization,
+            checklist => items.iter().map(|i| json!({
+                "label": i.label, "required": i.required, "done": i.done,
+            })).collect::<Vec<_>>(),
+            "locale" => crate::http::handlers::profile::locale_for(&user).await
+        },
+    ))
+}

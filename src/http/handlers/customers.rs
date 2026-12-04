@@ -39,10 +39,18 @@ pub async fn index(user: Authenticated<User>, session: Session) -> laravel::Resu
         .order_by(Customer::id.desc())
         .get()
         .await?;
+    let contacts = crate::models::CustomerContact::query()
+        .filter(crate::models::CustomerContact::organization_id.eq(tenant.organization.id))
+        .get()
+        .await?;
+    let locations = crate::models::ServiceLocation::query()
+        .filter(crate::models::ServiceLocation::organization_id.eq(tenant.organization.id))
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "Crm/Customers",
-        props! { customers, organization => &tenant.organization, "locale" => crate::http::handlers::profile::locale_for(&user).await },
+        props! { customers, contacts, locations, organization => &tenant.organization, "locale" => crate::http::handlers::profile::locale_for(&user).await },
     ))
 }
 
@@ -111,4 +119,84 @@ pub async fn destroy(user: Authenticated<User>, session: Session, customer: Cust
 async fn active_tenant(user: &User, session: &Session) -> laravel::Result<TenantContext> {
     let active: Option<i64> = session.get(crate::http::handlers::organizations::ACTIVE_ORGANIZATION_KEY);
     TenantContext::active_for_user(user, active).await
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+/// New customer contact.
+pub struct NewContact {
+    #[validate(required, max_length(255))]
+    /// Display name.
+    pub name: String,
+    /// E-mail address.
+    pub email: Option<String>,
+    /// Phone number.
+    pub phone: Option<String>,
+    /// Role at the customer.
+    pub role: Option<String>,
+}
+
+/// Add a contact to a tenant customer.
+pub async fn store_contact(
+    user: Authenticated<User>,
+    session: Session,
+    customer: Customer,
+    Valid(input): Valid<NewContact>,
+) -> laravel::Result<Redirect> {
+    let tenant = active_tenant(&user, &session).await?;
+    if customer.organization_id != tenant.organization.id {
+        laravel::abort!(404);
+    }
+    if !tenant.can("crm.write") {
+        laravel::abort!(403, "Your role cannot edit customers.");
+    }
+    create!(crate::models::CustomerContact {
+        organization_id: tenant.organization.id,
+        customer_id: customer.id,
+        name: input.name.clone(),
+        email: input.email.clone(),
+        phone: input.phone.clone(),
+        role: input.role.clone(),
+    })
+    .await?;
+    Ok(Redirect::route(index, ()))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+/// New service location.
+pub struct NewLocation {
+    #[validate(required, max_length(255))]
+    /// Label.
+    pub label: String,
+    #[validate(required, max_length(500))]
+    /// Street address.
+    pub address: String,
+    /// City.
+    pub city: Option<String>,
+}
+
+/// Add a service location to a tenant customer.
+pub async fn store_location(
+    user: Authenticated<User>,
+    session: Session,
+    customer: Customer,
+    Valid(input): Valid<NewLocation>,
+) -> laravel::Result<Redirect> {
+    let tenant = active_tenant(&user, &session).await?;
+    if customer.organization_id != tenant.organization.id {
+        laravel::abort!(404);
+    }
+    if !tenant.can("crm.write") {
+        laravel::abort!(403, "Your role cannot edit customers.");
+    }
+    create!(crate::models::ServiceLocation {
+        organization_id: tenant.organization.id,
+        customer_id: customer.id,
+        label: input.label.clone(),
+        address: input.address.clone(),
+        city: input.city.clone(),
+    })
+    .await?;
+    Ok(Redirect::route(index, ()))
 }

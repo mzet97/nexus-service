@@ -59,6 +59,8 @@ pub fn routes(route: &mut Router) {
         route.post("/settings/api-keys", api_keys::web_store);
         route.delete("/settings/api-keys/{api_key}", api_keys::web_destroy);
         route.get("/customers", customers::index);
+        route.post("/customers/{customer}/contacts", customers::store_contact);
+        route.post("/customers/{customer}/locations", customers::store_location);
         route.post("/customers", customers::store);
         route.delete("/customers/{customer}", customers::destroy);
         route.get("/customers/{customer}/portal-token", portal::issue_token);
@@ -74,6 +76,7 @@ pub fn routes(route: &mut Router) {
             work_orders::toggle_item,
         );
         route.get("/field", work_orders::field);
+        route.get("/work-orders/{work_order}/report", work_orders::report);
         route.get("/workflows", workflows::index);
         route.get("/search", search::api_search);
         route.get("/settings/webhooks", webhooks::web_page);

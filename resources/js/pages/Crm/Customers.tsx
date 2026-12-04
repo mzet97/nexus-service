@@ -18,13 +18,30 @@ interface Organization {
     slug: string;
 }
 
+interface Contact {
+    id: number;
+    customer_id: number;
+    name: string;
+    role: string | null;
+}
+
+interface Location {
+    id: number;
+    customer_id: number;
+    label: string;
+    address: string;
+    city: string | null;
+}
+
 interface Props {
     customers: Customer[];
+    contacts?: Contact[];
+    locations?: Location[];
     organization: Organization;
     locale?: Locale;
 }
 
-export default function Customers({ customers, organization }: Props) {
+export default function Customers({ customers, contacts = [], locations = [], organization }: Props) {
     return (
         <AppLayout>
             <div className="mx-auto max-w-3xl px-6 py-10">
@@ -120,6 +137,71 @@ export default function Customers({ customers, organization }: Props) {
                                 <Form method="delete" action={`/customers/${customer.id}`}>
                                     <button className="text-sm text-zinc-400 hover:text-red-500">Delete</button>
                                 </Form>
+                                <details className="w-full">
+                                    <summary className="cursor-pointer text-xs text-zinc-500">
+                                        Contacts ({contacts.filter((c) => c.customer_id === customer.id).length}) ·
+                                        Locations ({locations.filter((l) => l.customer_id === customer.id).length})
+                                    </summary>
+                                    <ul className="mt-1 text-xs text-zinc-500">
+                                        {contacts
+                                            .filter((c) => c.customer_id === customer.id)
+                                            .map((c) => (
+                                                <li key={c.id}>
+                                                    Contact: {c.name}
+                                                    {c.role ? ` (${c.role})` : ''}
+                                                </li>
+                                            ))}
+                                        {locations
+                                            .filter((l) => l.customer_id === customer.id)
+                                            .map((l) => (
+                                                <li key={l.id}>
+                                                    Location: {l.label} — {l.address}
+                                                    {l.city ? `, ${l.city}` : ''}
+                                                </li>
+                                            ))}
+                                    </ul>
+                                    <Form
+                                        method="post"
+                                        action={`/customers/${customer.id}/contacts`}
+                                        className="mt-2 flex gap-1"
+                                    >
+                                        <input
+                                            name="name"
+                                            required
+                                            placeholder="Contact name"
+                                            className="w-full rounded border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-800"
+                                        />
+                                        <input
+                                            name="role"
+                                            placeholder="Role"
+                                            className="w-24 rounded border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-800"
+                                        />
+                                        <button className="rounded bg-zinc-900 px-2 py-1 text-xs text-white dark:bg-white dark:text-zinc-900">
+                                            Add
+                                        </button>
+                                    </Form>
+                                    <Form
+                                        method="post"
+                                        action={`/customers/${customer.id}/locations`}
+                                        className="mt-1 flex gap-1"
+                                    >
+                                        <input
+                                            name="label"
+                                            required
+                                            placeholder="Location (e.g. Loja Centro)"
+                                            className="w-full rounded border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-800"
+                                        />
+                                        <input
+                                            name="address"
+                                            required
+                                            placeholder="Address"
+                                            className="w-full rounded border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-800"
+                                        />
+                                        <button className="rounded bg-zinc-900 px-2 py-1 text-xs text-white dark:bg-white dark:text-zinc-900">
+                                            Add
+                                        </button>
+                                    </Form>
+                                </details>
                             </li>
                         ))}
                     </ul>
