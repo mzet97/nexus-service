@@ -27,7 +27,7 @@ FROM debian:trixie-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --uid 1001 app
 WORKDIR /app
-COPY --from=builder /app/target/release/laravel-rust-saas-kit /usr/local/bin/app
+COPY --from=builder /app/target/release/nexus-service /usr/local/bin/app
 COPY --from=frontend /app/public/build ./public/build
 COPY resources/views ./resources/views
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
