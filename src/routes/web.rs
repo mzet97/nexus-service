@@ -13,8 +13,11 @@ use crate::http::handlers::{auth, dashboard, health, passwords, profile, project
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/features", showcase::features_page);
-    route.get("/portal/{token}", portal::show);
-    route.post("/portal/{token}/quotes/{quote}/decide", portal::decide);
+    #[cfg(feature = "pro")]
+    {
+        route.get("/portal/{token}", portal::show);
+        route.post("/portal/{token}/quotes/{quote}/decide", portal::decide);
+    }
     route.get("/docs", showcase::docs_index);
     route.get("/docs/{slug}", showcase::docs_show);
     route.get("/health/live", health::live);
