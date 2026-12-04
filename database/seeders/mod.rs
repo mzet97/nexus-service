@@ -6,11 +6,13 @@ use crate::models::User;
 /// Database.
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    create!(User::factory() {
-        name: "Test User",
-        email: "test@example.com",
-    })
-    .await?;
+    if User::first_where(User::email.eq("test@example.com")).await?.is_none() {
+        create!(User::factory() {
+            name: "Test User",
+            email: "test@example.com",
+        })
+        .await?;
+    }
 
     // Nexus demo data (idempotent, clearly labeled as demo): an
     // electronic-security company with customers, a quote and work orders.
