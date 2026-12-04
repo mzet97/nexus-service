@@ -12,10 +12,10 @@ pub mod auth;
 #[cfg(feature = "pro")]
 /// Billing.
 pub mod billing;
-/// Dashboard.
-pub mod dashboard;
 #[cfg(feature = "pro")]
 pub mod customers;
+/// Dashboard.
+pub mod dashboard;
 #[cfg(feature = "pro")]
 /// Files.
 pub mod files;

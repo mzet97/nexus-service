@@ -20,9 +20,9 @@ concurrency:
     cancel-in-progress: false
 
 env:
-    SERVICE: laravel-rust-saas-kit
-    JOB: laravel-rust-saas-kit-migrate
-    IMAGE: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/apps/laravel-rust-saas-kit
+    SERVICE: nexus-service
+    JOB: nexus-service-migrate
+    IMAGE: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/apps/nexus-service
 
 jobs:
     deploy:

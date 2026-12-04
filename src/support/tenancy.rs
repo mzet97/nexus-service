@@ -71,9 +71,18 @@ impl TenantContext {
             "billing" => matches!(permission, "billing.read" | "billing.manage" | "organization.read"),
             "member" => matches!(
                 permission,
-                "organization.read" | "projects.read" | "projects.write" | "files.read" | "files.write" | "crm.read" | "crm.write"
+                "organization.read"
+                    | "projects.read"
+                    | "projects.write"
+                    | "files.read"
+                    | "files.write"
+                    | "crm.read"
+                    | "crm.write"
             ),
-            _ => matches!(permission, "organization.read" | "projects.read" | "files.read" | "crm.read"),
+            _ => matches!(
+                permission,
+                "organization.read" | "projects.read" | "files.read" | "crm.read"
+            ),
         }
     }
 }

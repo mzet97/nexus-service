@@ -133,9 +133,9 @@ jobs:
               env:
                   APP_ENV: local
               run: |
-                  cargo run --bin laravel-rust-saas-kit -- key:generate
-                  cargo run --bin laravel-rust-saas-kit -- -n migrate
-                  cargo run --bin laravel-rust-saas-kit &
+                  cargo run --bin nexus-service -- key:generate
+                  cargo run --bin nexus-service -- -n migrate
+                  cargo run --bin nexus-service &
                   sleep 5
                   curl -sf http://127.0.0.1:8000/health/live
 

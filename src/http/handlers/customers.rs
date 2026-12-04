@@ -47,7 +47,11 @@ pub async fn index(user: Authenticated<User>, session: Session) -> laravel::Resu
 }
 
 /// Create a customer in the active tenant.
-pub async fn store(user: Authenticated<User>, session: Session, Valid(input): Valid<NewCustomer>) -> laravel::Result<Redirect> {
+pub async fn store(
+    user: Authenticated<User>,
+    session: Session,
+    Valid(input): Valid<NewCustomer>,
+) -> laravel::Result<Redirect> {
     let tenant = active_tenant(&user, &session).await?;
     if !tenant.can("crm.write") {
         laravel::abort!(403, "Your role cannot create customers.");
@@ -92,7 +96,14 @@ pub async fn destroy(user: Authenticated<User>, session: Session, customer: Cust
 
     let id = customer.id;
     customer.delete().await?;
-    audit::record(Some(user.id), Some(tenant.organization.id), "customer.deleted", "customer", Some(id)).await?;
+    audit::record(
+        Some(user.id),
+        Some(tenant.organization.id),
+        "customer.deleted",
+        "customer",
+        Some(id),
+    )
+    .await?;
 
     Ok(Redirect::route(index, ()))
 }
