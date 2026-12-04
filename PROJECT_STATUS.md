@@ -13,6 +13,7 @@
   spec (with the honest carried-over gaps), design system spec from the
   approved reference images, 30 spec directories (scope level beyond
   the current milestone, per Progressive SDD).
+- Design tokens from SPEC-002 applied (violet accent, Nexus branding in the shell).
 - First vertical slice: **CRM Customers** — migration 000022, typed
   model, tenant-scoped handler with RBAC + audit, React page in the app
   shell, cross-tenant test green. Full suite: **98 tests passing**

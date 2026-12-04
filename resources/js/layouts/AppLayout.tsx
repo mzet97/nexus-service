@@ -26,7 +26,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <div className="flex min-h-screen bg-black text-zinc-100">
             <aside className="hidden w-56 shrink-0 border-r border-zinc-100 px-4 py-6 md:block dark:border-zinc-900">
                 <Link href="/dashboard" className="px-2 font-semibold tracking-tight">
-                    SaaS Kit
+                    Nexus Service
                 </Link>
                 <nav aria-label="App" className="mt-6 space-y-1">
                     {nav.map((item) => (
@@ -35,7 +35,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                             href={item.href}
                             className={`block rounded-md px-2 py-1.5 text-sm ${
                                 url.startsWith(item.href)
-                                    ? 'bg-zinc-100 font-medium dark:bg-zinc-900'
+                                    ? 'bg-violet-600 font-medium text-white'
                                     : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
                             }`}
                         >

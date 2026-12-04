@@ -18,12 +18,14 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Design system tokens (design-system/laravel-rust-saas-kit/MASTER.md) */
+/* Nexus design tokens (SPEC-002, from the approved reference images):
+   business admin is dark navy + violet; field PWA and customer portal
+   are light (they land with their own screens in M1/M3). */
 :root {
     --bg: #0f172a;
     --surface: #1b2336;
     --surface-muted: #272f42;
-    --accent: #22c55e;
+    --accent: #7c3aed;
     --accent-ink: #0f172a;
     --muted: #94a3b8;
     --danger: #ef4444;
