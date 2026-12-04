@@ -4,6 +4,7 @@
 - **Foundation:** Laravel Rust SaaS Kit (own repo, release v0.1.0+),
   `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
 - **This repo:** `mzet97/nexus-service` (local: `Nexus Service/`)
+- **Public demo:** https://nexus-service-owd2wt6pnq-uc.a.run.app (Cloud Run, independent service; login demo@example.com — switch the organization to "Nexus Demo — Segurança Eletrônica (dados demo)" for the labeled demo data)
 
 ## Verified today (2026-12-04)
 
@@ -35,11 +36,13 @@
   track work orders. Wrong tokens are 404 (tested).
 - Suite: **100 tests passing**; screens verified in a real browser.
 
-## Next (M1 remainder)
+## Next
 
-CRM contacts/locations UI, pipeline, PDF technical report, Nexus
-landing + labeled demo data for an electronic-security company,
-independent Cloud Run deployment, then the main site's demo redirect.
+CRM pipeline (leads/opportunities), Nexus marketing landing, M2
+(contracts, assets + QR, preventive maintenance Workflow B, platform
+subscriptions, Merchant Billing Asaas sandbox). The main site's demo
+redirect to this demo is implemented in the kit repo and deploys
+through the kit's own (separately owned) pipeline.
 
 ## Blockers / honesty
 
