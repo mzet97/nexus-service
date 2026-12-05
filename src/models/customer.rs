@@ -13,17 +13,28 @@ pub struct Customer {
     pub id: i64,
     /// Organization (tenant) this record belongs to.
     pub organization_id: i64,
-    /// Display name.
+    /// Commercial display name.
     pub name: String,
+    /// Legal name (razão social) for PJ customers.
+    pub legal_name: Option<String>,
     /// company | individual.
     #[default]
     pub kind: String,
+    /// active | archived.
+    #[default]
+    pub status: String,
+    /// Timestamp when archived (soft-archive preserves commercial history).
+    pub archived_at: Option<Timestamp>,
     /// E-mail address.
     pub email: Option<String>,
     /// Phone number.
     pub phone: Option<String>,
-    /// CPF/CNPJ or other tax id, as provided.
+    /// Validated CPF/CNPJ or other tax id.
     pub document: Option<String>,
+    /// Comma-separated tags for segmentation.
+    pub tags: Option<String>,
+    /// Internal CRM notes.
+    pub notes: Option<String>,
     /// When the record was created.
     pub created_at: Timestamp,
     /// When the record was last updated.

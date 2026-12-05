@@ -1,5 +1,5 @@
-//! Nexus domain value objects, typed state machines, and safe money math
-//! (SPEC-035, FIND-004, FIND-006, FIND-007).
+//! Nexus domain value objects, typed state machines, CPF/CNPJ validation,
+//! safe multi-item money math, and CSV sanitization (SPEC-004, SPEC-005, SPEC-035).
 
 /// Typed quote lifecycle state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +52,11 @@ impl QuoteStatus {
         }
     }
 
+    /// Whether the proposal is still mutable (only `draft` can be edited).
+    pub fn is_editable(self) -> bool {
+        matches!(self, Self::Draft)
+    }
+
     /// Explicit allowed transitions for internal staff actions.
     pub fn can_transition_to(self, next: Self) -> bool {
         use QuoteStatus::*;
@@ -74,6 +79,55 @@ impl QuoteStatus {
     /// Allowed customer decisions in the external portal.
     pub fn can_customer_decide(self, next: Self) -> bool {
         matches!(self, Self::Sent | Self::Viewed) && matches!(next, Self::Approved | Self::Rejected)
+    }
+}
+
+/// Typed commercial pipeline stage for leads and opportunities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpportunityStage {
+    /// Initial inbound or outbound lead.
+    Lead,
+    /// Qualified need and budget.
+    Qualified,
+    /// Proposal sent or being prepared.
+    Proposal,
+    /// Commercial negotiation in progress.
+    Negotiation,
+    /// Closed won.
+    Won,
+    /// Closed lost (requires lost_reason).
+    Lost,
+}
+
+impl OpportunityStage {
+    /// Parses a persisted pipeline stage string.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "lead" => Some(Self::Lead),
+            "qualified" => Some(Self::Qualified),
+            "proposal" => Some(Self::Proposal),
+            "negotiation" => Some(Self::Negotiation),
+            "won" => Some(Self::Won),
+            "lost" => Some(Self::Lost),
+            _ => None,
+        }
+    }
+
+    /// Canonical persisted stage string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lead => "lead",
+            Self::Qualified => "qualified",
+            Self::Proposal => "proposal",
+            Self::Negotiation => "negotiation",
+            Self::Won => "won",
+            Self::Lost => "lost",
+        }
+    }
+
+    /// Whether the opportunity is still active in the open pipeline.
+    pub fn is_open(self) -> bool {
+        !matches!(self, Self::Won | Self::Lost)
     }
 }
 
@@ -203,6 +257,220 @@ pub fn checked_line_total(quantity: i32, unit_price_cents: i64) -> Result<i64, &
         .ok_or("Quote line total exceeds supported monetary range.")
 }
 
+/// Computed quote totals from all line items plus header-level discount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuoteTotals {
+    /// Sum of net line totals before header discount.
+    pub subtotal_cents: i64,
+    /// Header-level discount applied.
+    pub discount_cents: i64,
+    /// Final total payable (`subtotal_cents - discount_cents`).
+    pub total_cents: i64,
+    /// Total internal cost across all lines (`quantity * unit_cost_cents`).
+    pub cost_total_cents: i64,
+}
+
+/// Line item input for checked quote total aggregation.
+#[derive(Debug, Clone, Copy)]
+pub struct PricedLine {
+    /// Quantity (>= 1).
+    pub quantity: i32,
+    /// Unit selling price in cents (>= 0).
+    pub unit_price_cents: i64,
+    /// Unit internal cost in cents (>= 0).
+    pub unit_cost_cents: i64,
+    /// Line-level discount in cents (>= 0, <= quantity * unit_price_cents).
+    pub discount_cents: i64,
+}
+
+/// Aggregates multi-item quote subtotal, cost, and final total using checked
+/// integer arithmetic. Rejects negative prices/costs/discounts, discounts
+/// exceeding line or quote subtotals, and arithmetic overflow.
+pub fn compute_quote_totals(lines: &[PricedLine], header_discount_cents: i64) -> Result<QuoteTotals, &'static str> {
+    if header_discount_cents < 0 {
+        return Err("Discount cannot be negative.");
+    }
+
+    let mut subtotal_cents = 0_i64;
+    let mut cost_total_cents = 0_i64;
+
+    for line in lines {
+        let gross = checked_line_total(line.quantity, line.unit_price_cents)?;
+        if line.discount_cents < 0 {
+            return Err("Item discount cannot be negative.");
+        }
+        if line.discount_cents > gross {
+            return Err("Item discount cannot exceed the line subtotal.");
+        }
+        let line_net = gross - line.discount_cents;
+
+        if line.unit_cost_cents < 0 {
+            return Err("Unit cost cannot be negative.");
+        }
+        let line_cost = i64::from(line.quantity)
+            .checked_mul(line.unit_cost_cents)
+            .ok_or("Item cost exceeds supported monetary range.")?;
+
+        subtotal_cents = subtotal_cents
+            .checked_add(line_net)
+            .ok_or("Quote subtotal exceeds supported monetary range.")?;
+        cost_total_cents = cost_total_cents
+            .checked_add(line_cost)
+            .ok_or("Quote cost exceeds supported monetary range.")?;
+    }
+
+    if header_discount_cents > subtotal_cents {
+        return Err("Quote discount cannot exceed subtotal.");
+    }
+
+    Ok(QuoteTotals {
+        subtotal_cents,
+        discount_cents: header_discount_cents,
+        total_cents: subtotal_cents - header_discount_cents,
+        cost_total_cents,
+    })
+}
+
+/// Margin percentage in basis points (e.g. `3500` = `35.00%`), or `None` when
+/// total price is zero.
+pub fn margin_basis_points(price_cents: i64, cost_cents: i64) -> Option<i64> {
+    if price_cents <= 0 {
+        return None;
+    }
+    let profit = price_cents.checked_sub(cost_cents)?;
+    profit.checked_mul(10_000)?.checked_div(price_cents)
+}
+
+/// Formats integer minor units as Brazilian currency (`R$ 1.250,00`) or
+/// generic ISO currency without floating-point rounding drift.
+pub fn format_brl_cents(cents: i64, currency: &str) -> String {
+    let negative = cents < 0;
+    let abs = cents.unsigned_abs();
+    let whole = abs / 100;
+    let frac = abs % 100;
+    let whole_str = whole.to_string();
+    let mut grouped = String::with_capacity(whole_str.len() + whole_str.len() / 3);
+    for (idx, ch) in whole_str.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    let grouped: String = grouped.chars().rev().collect();
+    let prefix = if currency.eq_ignore_ascii_case("BRL") {
+        "R$"
+    } else {
+        currency
+    };
+    if negative {
+        format!("-{prefix} {grouped},{frac:02}")
+    } else {
+        format!("{prefix} {grouped},{frac:02}")
+    }
+}
+
+/// Validates a Brazilian CPF (11 digits) or CNPJ (14 digits) with check digits.
+/// Returns `Ok(None)` when empty/whitespace; returns `Ok(Some(formatted))` when
+/// valid, or `Err(message)` when malformed or failing check digits.
+pub fn validate_br_document(raw: Option<&str>, kind: &str) -> Result<Option<String>, &'static str> {
+    let Some(value) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    let digits: Vec<u8> = value.bytes().filter(u8::is_ascii_digit).map(|b| b - b'0').collect();
+
+    if digits.len() == 11 {
+        if kind == "company" {
+            return Err("Pessoa Jurídica (PJ) exige CNPJ com 14 dígitos.");
+        }
+        if !is_valid_cpf(&digits) {
+            return Err("CPF inválido (dígitos verificadores não conferem).");
+        }
+        let s: String = digits.iter().map(|d| (b'0' + *d) as char).collect();
+        return Ok(Some(format!("{}.{}.{}-{}", &s[0..3], &s[3..6], &s[6..9], &s[9..11])));
+    }
+
+    if digits.len() == 14 {
+        if kind == "individual" {
+            return Err("Pessoa Física (PF) exige CPF com 11 dígitos.");
+        }
+        if !is_valid_cnpj(&digits) {
+            return Err("CNPJ inválido (dígitos verificadores não conferem).");
+        }
+        let s: String = digits.iter().map(|d| (b'0' + *d) as char).collect();
+        return Ok(Some(format!(
+            "{}.{}.{}/{}-{}",
+            &s[0..2],
+            &s[2..5],
+            &s[5..8],
+            &s[8..12],
+            &s[12..14]
+        )));
+    }
+
+    Err("Documento inválido: informe um CPF (11 dígitos) ou CNPJ (14 dígitos).")
+}
+
+fn is_valid_cpf(d: &[u8]) -> bool {
+    if d.len() != 11 || d.iter().all(|&x| x == d[0]) {
+        return false;
+    }
+    let sum1: usize = d[0..9].iter().enumerate().map(|(i, &v)| (v as usize) * (10 - i)).sum();
+    let check1 = match (sum1 * 10) % 11 {
+        10 => 0,
+        r => r as u8,
+    };
+    if check1 != d[9] {
+        return false;
+    }
+    let sum2: usize = d[0..10].iter().enumerate().map(|(i, &v)| (v as usize) * (11 - i)).sum();
+    let check2 = match (sum2 * 10) % 11 {
+        10 => 0,
+        r => r as u8,
+    };
+    check2 == d[10]
+}
+
+fn is_valid_cnpj(d: &[u8]) -> bool {
+    if d.len() != 14 || d.iter().all(|&x| x == d[0]) {
+        return false;
+    }
+    const W1: [usize; 12] = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const W2: [usize; 13] = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+
+    let sum1: usize = d[0..12].iter().zip(W1).map(|(&v, w)| (v as usize) * w).sum();
+    let rem1 = sum1 % 11;
+    let check1 = if rem1 < 2 { 0 } else { (11 - rem1) as u8 };
+    if check1 != d[12] {
+        return false;
+    }
+
+    let sum2: usize = d[0..13].iter().zip(W2).map(|(&v, w)| (v as usize) * w).sum();
+    let rem2 = sum2 % 11;
+    let check2 = if rem2 < 2 { 0 } else { (11 - rem2) as u8 };
+    check2 == d[13]
+}
+
+/// Escapes a CSV cell and neutralizes Spreadsheet Formula Injection (`=`, `+`,
+/// `-`, `@`, tab, carriage return) so exported CRM CSVs are safe to open in Excel/Calc.
+pub fn csv_safe_cell(raw: &str) -> String {
+    let trimmed_start = raw.trim_start_matches(' ');
+    let neutralized = if matches!(
+        trimmed_start.as_bytes().first(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    ) {
+        format!("'{raw}")
+    } else {
+        raw.to_string()
+    };
+
+    if neutralized.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", neutralized.replace('"', "\"\""))
+    } else {
+        neutralized
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +482,59 @@ mod tests {
         assert!(checked_line_total(-1, 15_000).is_err());
         assert!(checked_line_total(1, -100).is_err());
         assert!(checked_line_total(1_000_000, i64::MAX / 10).is_err());
+    }
+
+    #[test]
+    fn multi_item_totals_and_margin_work_without_floats() {
+        let lines = [
+            PricedLine {
+                quantity: 4,
+                unit_price_cents: 25_000,
+                unit_cost_cents: 15_000,
+                discount_cents: 5_000,
+            },
+            PricedLine {
+                quantity: 1,
+                unit_price_cents: 50_000,
+                unit_cost_cents: 20_000,
+                discount_cents: 0,
+            },
+        ];
+        let totals = compute_quote_totals(&lines, 10_000).expect("valid totals");
+        assert_eq!(totals.subtotal_cents, 145_000);
+        assert_eq!(totals.total_cents, 135_000);
+        assert_eq!(totals.cost_total_cents, 80_000);
+        assert_eq!(margin_basis_points(135_000, 80_000), Some(4074));
+
+        // Discount exceeding subtotal must fail.
+        assert!(compute_quote_totals(&lines, 200_000).is_err());
+    }
+
+    #[test]
+    fn validates_cpf_and_cnpj_check_digits() {
+        // Valid CPF and CNPJ (algorithmically valid synthetic numbers)
+        assert_eq!(
+            validate_br_document(Some("52998224725"), "individual"),
+            Ok(Some("529.982.247-25".to_string()))
+        );
+        assert_eq!(
+            validate_br_document(Some("11222333000181"), "company"),
+            Ok(Some("11.222.333/0001-81".to_string()))
+        );
+        // Invalid check digits & repeated digits rejected
+        assert!(validate_br_document(Some("52998224726"), "individual").is_err());
+        assert!(validate_br_document(Some("11111111111"), "individual").is_err());
+        assert!(validate_br_document(Some("11222333000180"), "company").is_err());
+        assert!(validate_br_document(Some("00000000000000"), "company").is_err());
+        // Empty is allowed
+        assert_eq!(validate_br_document(Some("   "), "company"), Ok(None));
+    }
+
+    #[test]
+    fn csv_cell_neutralizes_formula_injection() {
+        assert_eq!(csv_safe_cell("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0");
+        assert_eq!(csv_safe_cell("+1+1"), "'+1+1");
+        assert_eq!(csv_safe_cell("Condomínio, Bloco A"), "\"Condomínio, Bloco A\"");
     }
 
     #[test]

@@ -17,8 +17,8 @@ use laravel::validation::ValidRequest;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::http::handlers::quotes::active_write_tenant;
-use crate::models::{Customer, PortalSession, PortalToken, Quote, User, WorkOrder};
+use crate::http::handlers::quotes::{active_write_tenant, build_quote_pdf_response};
+use crate::models::{Customer, Organization, PortalSession, PortalToken, Quote, User, WorkOrder};
 use crate::support::authorization::Permission;
 use crate::support::nexus_domain::QuoteStatus;
 
@@ -265,6 +265,8 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
             customer => json!({ "name": customer.name }),
             quotes => quotes.iter().map(|q| json!({
                 "id": q.id,
+                "quote_number": q.quote_number,
+                "revision": q.revision,
                 "title": q.title,
                 "status": q.status,
                 "currency": q.currency,
@@ -356,6 +358,24 @@ pub async fn decide(quote: Quote, form: ValidRequest<PortalDecision>) -> laravel
     .await?;
 
     Ok(Redirect::to("/portal"))
+}
+
+/// Streams the PDF 1.4 commercial proposal to an authenticated portal customer.
+/// Draft proposals and foreign customers unconditionally answer 404; internal
+/// costs and margins are never included in the generated document.
+pub async fn quote_pdf(quote: Quote, request: Request) -> laravel::Result<Response> {
+    let (customer, _portal_session) = resolve_portal_session(&request).await?;
+    if quote.customer_id != customer.id || quote.organization_id != customer.organization_id || quote.status == "draft"
+    {
+        laravel::abort!(404);
+    }
+
+    let org_name = Organization::find(customer.organization_id)
+        .await?
+        .map(|o| o.name)
+        .unwrap_or_else(|| "Nexus Service".to_string());
+
+    build_quote_pdf_response(&org_name, &quote).await
 }
 
 /// Logs out the external customer portal session and expires its cookie.

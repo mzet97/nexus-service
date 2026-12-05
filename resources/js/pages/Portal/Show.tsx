@@ -1,5 +1,5 @@
 import { Form } from '@inertiajs/react';
-import { Check, ClipboardList, FileSpreadsheet, X } from 'lucide-react';
+import { Check, ClipboardList, FileDown, FileSpreadsheet, X } from 'lucide-react';
 
 import { EmptyState } from '../../components/nexus/EmptyState';
 import { formatMoney } from '../../components/nexus/MoneyInput';
@@ -8,6 +8,8 @@ import PortalLayout from '../../layouts/PortalLayout';
 
 interface Quote {
     id: number;
+    quote_number?: string | null;
+    revision?: number;
     title: string;
     status: string;
     currency?: string;
@@ -56,12 +58,30 @@ export default function PortalShow({ customer, quotes, orders }: Props) {
                                     className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="font-semibold text-slate-900">{quote.title}</span>
+                                        <div>
+                                            <span className="font-semibold text-slate-900">{quote.title}</span>
+                                            {quote.quote_number && (
+                                                <span className="ml-2 font-mono text-xs text-slate-500">
+                                                    {quote.quote_number} · Rev. {quote.revision ?? 1}
+                                                </span>
+                                            )}
+                                        </div>
                                         <StatusBadge status={quote.status} surface="light" />
                                     </div>
-                                    <p className="mt-1 font-mono text-sm text-slate-600 tabular-nums">
-                                        Total: {formatMoney(quote.total_cents, quote.currency ?? 'BRL')}
-                                    </p>
+                                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                        <p className="font-mono text-sm text-slate-600 tabular-nums">
+                                            Total: {formatMoney(quote.total_cents, quote.currency ?? 'BRL')}
+                                        </p>
+                                        <a
+                                            href={`/portal/quotes/${quote.id}/pdf`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                        >
+                                            <FileDown className="h-3.5 w-3.5" />
+                                            Baixar PDF
+                                        </a>
+                                    </div>
                                     {(quote.status === 'sent' || quote.status === 'viewed') && (
                                         <div className="mt-4 flex flex-wrap gap-2">
                                             <Form method="post" action={`/portal/quotes/${quote.id}/decide`}>

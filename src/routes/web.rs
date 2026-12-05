@@ -4,8 +4,8 @@ use laravel::prelude::*;
 
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
-    admin, ai, api_keys, billing, customers, files, invitations, notifications, organizations, portal, quotes, search,
-    webhooks, work_orders, workflows,
+    admin, ai, api_keys, billing, catalog, customers, files, invitations, notifications, organizations, pipeline,
+    portal, quotes, search, webhooks, work_orders, workflows,
 };
 use crate::http::handlers::{auth, dashboard, health, passwords, profile, projects, showcase, verification, welcome};
 
@@ -22,6 +22,7 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(60).bucket("portal"))
             .group(|route| {
                 route.get("/portal", portal::show);
+                route.get("/portal/quotes/{quote}/pdf", portal::quote_pdf);
                 route.post("/portal/quotes/{quote}/decide", portal::decide);
                 route.post("/portal/logout", portal::logout);
             });
@@ -77,6 +78,11 @@ pub fn routes(route: &mut Router) {
         route.post("/settings/api-keys", api_keys::web_store);
         route.delete("/settings/api-keys/{api_key}", api_keys::web_destroy);
         route.get("/customers", customers::index);
+        route.get("/customers/export", customers::export_csv);
+        route.get("/customers/{customer}", customers::show);
+        route.post("/customers/{customer}", customers::update_customer);
+        route.post("/customers/{customer}/archive", customers::archive);
+        route.post("/customers/{customer}/restore", customers::restore);
         route.post("/customers/{customer}/contacts", customers::store_contact);
         route.post("/customers/{customer}/locations", customers::store_location);
         route.post("/customers", customers::store);
@@ -84,8 +90,26 @@ pub fn routes(route: &mut Router) {
         route
             .post("/customers/{customer}/portal-token", portal::issue_token)
             .middleware(Throttle::per_minute(20).bucket("portal-issue"));
+        route.get("/catalog", catalog::index);
+        route.post("/catalog", catalog::store);
+        route.post("/catalog/{catalog_item}/toggle", catalog::toggle_active);
+        route.delete("/catalog/{catalog_item}", catalog::destroy);
+        route.get("/pipeline", pipeline::index);
+        route.post("/pipeline", pipeline::store);
+        route.post("/pipeline/{sales_opportunity}/stage", pipeline::move_stage);
+        route.post(
+            "/pipeline/{sales_opportunity}/convert-customer",
+            pipeline::convert_customer,
+        );
+        route.post("/pipeline/{sales_opportunity}/convert-quote", pipeline::convert_quote);
         route.get("/quotes", quotes::index);
+        route.get("/quotes/{quote}", quotes::show);
+        route.get("/quotes/{quote}/pdf", quotes::pdf);
         route.post("/quotes", quotes::store);
+        route.post("/quotes/{quote}", quotes::update_header);
+        route.post("/quotes/{quote}/items", quotes::add_item);
+        route.delete("/quotes/{quote}/items/{quote_item}", quotes::remove_item);
+        route.post("/quotes/{quote}/revise", quotes::revise);
         route.post("/quotes/{quote}/transition", quotes::transition);
         route.post("/quotes/{quote}/convert", quotes::convert);
         route.get("/work-orders", work_orders::index);
@@ -97,6 +121,7 @@ pub fn routes(route: &mut Router) {
         );
         route.get("/field", work_orders::field);
         route.get("/work-orders/{work_order}/report", work_orders::report);
+        route.get("/work-orders/{work_order}/pdf", work_orders::pdf);
         route.get("/workflows", workflows::index);
         route.get("/search", search::api_search);
         route.get("/settings/webhooks", webhooks::web_page);

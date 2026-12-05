@@ -13,7 +13,10 @@ pub mod auth;
 /// Billing.
 pub mod billing;
 #[cfg(feature = "pro")]
+/// Commercial catalog (products and services).
+pub mod catalog;
 #[cfg(feature = "pro")]
+/// CRM customers.
 pub mod customers;
 /// Dashboard.
 pub mod dashboard;
@@ -37,6 +40,10 @@ pub mod organizations;
 /// Passwords.
 pub mod passwords;
 #[cfg(feature = "pro")]
+/// Sales pipeline (leads and opportunities).
+pub mod pipeline;
+#[cfg(feature = "pro")]
+/// Customer portal.
 pub mod portal;
 /// Profile.
 pub mod profile;

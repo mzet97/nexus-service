@@ -1,7 +1,7 @@
 # Nexus Service — Project Status
 
 - **Programa ativo:** Nexus Service V2 — Brownfield SDD Recovery (`refactor/nexus-v2-recovery`)
-- **Milestone atual:** **R0 (Audit & Security Recovery) VERIFIED** · **R1 (Product Experience & 5 Surfaces) VERIFIED** · Próximo: **R2 (Commercial Core)**
+- **Milestone atual:** **R0 VERIFIED** · **R1 VERIFIED** · **R2 (Commercial Core) VERIFIED** · Próximo: **R3 (Field Operations)**
 - **Fundação:** Laravel Rust SaaS Kit (upstream sincronizado `f7b41fa`, 2026-12-04), `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
 - **Repositório:** `mzet97/nexus-service` (local: `Nexus Service/`)
 - **Deploy público anterior:** `https://nexus-service-owd2wt6pnq-uc.a.run.app` (pendente de rotação de segredos dedicados `nexus-service-*` e aprovação explícita do proprietário antes de novo deploy)
@@ -10,11 +10,11 @@
 
 ### Separação Honesta da Cobertura de Testes
 - **Foundation tests (herdados do Kit):** 97 passando (Pro) / 22 passando (Community)
-- **Nexus domain, security & concurrency tests:** 16 testes novos/ampliados (`tests/portal_security.rs`, `tests/field_authorization.rs`, `tests/concurrency_integrity.rs`, `tests/quotes_work_orders.rs`, `tests/customers.rs`, + unitários de `authorization`, `nexus_domain`, `webhooks` IPv6)
-- **Total Rust:** **113 passed** (Pro, 40 suites) + **22 passed** (Community, 40 suites), `cargo clippy --all-targets -- -D warnings` limpo, 100% rustdoc (`128 files`)
+- **Nexus domain, security & concurrency tests:** 23 testes dedicados (`tests/commercial_core.rs`, `tests/portal_security.rs`, `tests/field_authorization.rs`, `tests/concurrency_integrity.rs`, `tests/quotes_work_orders.rs`, `tests/customers.rs`, + unitários de `authorization`, `nexus_domain`, `pdf`, `webhooks` IPv6)
+- **Total Rust:** **120 passed** (Pro, 41 suites) + **22 passed** (Community, 41 suites), `cargo clippy --all-targets -- -D warnings` limpo, 100% rustdoc em ambas edições
 - **Frontend:** `tsc --noEmit` limpo, `vp check` (0 errors, 0 warnings), `vp build` limpo
-- **E2E Playwright:** **3/3 jornadas reais passando** (landing B2B PT-BR, fluxo completo cadastro → cliente → orçamento R$ → magic link portal → aprovação → conversão OS → execução campo com checklist → KPI dashboard, isolamento de navegação e `/admin` 404)
-- **Validação Visual:** 5 viewports (`1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800`), zero overflow horizontal, screenshots salvos em `docs/screenshots/{desktop,mobile,portal,technician}/`
+- **E2E Playwright:** **4/4 jornadas reais passando** (landing B2B PT-BR, fluxo completo R0/R1, isolamento de navegação + `/admin` 404, e jornada R2 Catálogo → Pipeline → Editor multi-item → PDF → Revisão 2)
+- **Validação Visual:** 5 viewports R1 + telas R2 (`Catalog`, `Pipeline`, `QuoteEditor`, `Customers`), zero overflow horizontal, screenshots em `docs/screenshots/`
 
 ### Entregas R0 (`VERIFIED`)
 - `FIND-001`: Portal com CSPRNG `laravel::str::random(48)`, `POST` transacional, flash de leitura única sem query string, magic link de uso único (15 min) trocado por `PortalSession` (`HttpOnly` cookie), `Throttle` + `Referrer-Policy: no-referrer`.
@@ -30,10 +30,16 @@
 - Dashboard operacional com `approved + converted`, `tokio::try_join!` e Onboarding Empresarial (`FIND-016`)
 - `MoneyInput` em R$ (`FIND-007` parcial R1) e landing comercial 100% honesta sem promessas falsas (`FIND-008`, Princípio XV)
 
-## Próximo Marco (R2 — Commercial Core)
-- CRM completo paginado (edição, arquivamento, validação CPF/CNPJ, detalhe em abas, CSV).
-- Catálogo de produtos/serviços e Pipeline comercial (Leads/Oportunidades).
-- Orçamentos multi-item com descontos, revisões imutáveis e geração real de PDF em Rust (`FIND-015`).
+### Entregas R2 (`VERIFIED`)
+- **CRM Completo (`SPEC-004`):** edição, arquivamento/restauração (`archived_at`), validação de dígitos verificadores CPF/CNPJ, busca + filtro por status + paginação server-side, página de detalhes em abas (`/customers/{id}`) e exportação CSV com proteção anti-formula-injection (`GET /customers/export`).
+- **Catálogo (`SPEC-005`):** CRUD de produtos/serviços (`/catalog`) com SKU único por organização, custo, preço em R$ (`MoneyInput`), unidade e margem calculada no servidor.
+- **Pipeline Comercial (`SPEC-005`):** Kanban de 6 etapas (`/pipeline`), motivo obrigatório de perda, métricas honestas (valor estimado aberto e taxa de conversão), conversão atômica Lead → Cliente e Oportunidade → Orçamento rascunho sob `FOR UPDATE`.
+- **Orçamentos Multi-Item, Revisões Imutáveis & PDF Real em Rust (`FIND-007`, `FIND-015`):** numeração sequencial `ORC-0001`, editor multi-item (`/quotes/{id}`) com seleção do catálogo, descontos por item/global com aritmética checked, imutabilidade pós-envio (`422`), revisão versionada (`POST /quotes/{id}/revise`), e geração pura em Rust de PDF 1.4 (`GET /quotes/{id}/pdf`, `GET /portal/quotes/{id}/pdf` sem custos internos/rascunhos, e `GET /work-orders/{id}/pdf`).
+
+## Próximo Marco (R3 — Field Operations)
+- Agenda & Despacho (diário/semanal/mensal, detecção de conflitos, UTC+IANA completo — `FIND-014`).
+- Templates de serviço versionados e evidências em storage persistente (S3/GCS).
+- Infraestrutura PWA real (`manifest.webmanifest`, Service Worker, ícones — `FIND-008`).
 
 ## Limitações Honestas / Pendentes
 - Consulte `docs/known-limitations.md` e `docs/audit/recovery-matrix.md`.

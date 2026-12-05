@@ -1,5 +1,6 @@
-//! Nexus models (M1 + R0 recovery): contacts, locations, quotes, work orders,
-//! hardened portal magic links, and isolated portal sessions.
+//! Nexus models (M1 + R0 + R2): contacts, locations, catalog, pipeline
+//! opportunities, multi-item revisionable quotes, work orders, hardened
+//! portal magic links, and isolated portal sessions.
 
 use laravel::model::{BelongsTo, model};
 use laravel::time::Timestamp;
@@ -58,8 +59,104 @@ pub struct ServiceLocation {
     pub customer: BelongsTo<Customer>,
 }
 
-/// A commercial proposal. Approved quotes convert atomically and idempotently
-/// into work orders; money is stored in integer minor units with explicit currency.
+/// Standardized product or service in the tenant's commercial catalog (SPEC-005 / R2).
+#[model]
+pub struct CatalogItem {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// product | service.
+    #[default]
+    pub kind: String,
+    /// Optional SKU / internal code (unique per organization when set).
+    pub sku: Option<String>,
+    /// Display name.
+    pub name: String,
+    /// Optional commercial description.
+    pub description: Option<String>,
+    /// Unit of measure (`un`, `h`, `m`, `kit`).
+    #[default]
+    pub unit: String,
+    /// Unit cost in integer minor units (>= 0).
+    #[default]
+    pub cost_cents: i64,
+    /// Selling price in integer minor units (>= 0).
+    #[default]
+    pub price_cents: i64,
+    /// ISO 4217 currency code (defaults to BRL).
+    #[default]
+    pub currency: String,
+    /// Estimated execution duration in minutes (for services).
+    pub estimated_minutes: Option<i32>,
+    /// Whether inventory control tracks stock movements for this item.
+    #[default]
+    pub track_inventory: bool,
+    /// Whether this item is active for new quotes.
+    #[default]
+    pub active: bool,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+/// A commercial lead or opportunity progressing through the sales pipeline (R2).
+#[model]
+pub struct SalesOpportunity {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Linked customer (nullable until lead is converted into a customer).
+    pub customer_id: Option<i64>,
+    /// Commercial owner user id.
+    pub owner_user_id: Option<i64>,
+    /// Opportunity title.
+    pub title: String,
+    /// Prospective contact/company name when not yet a CRM customer.
+    pub lead_name: Option<String>,
+    /// Prospective email.
+    pub lead_email: Option<String>,
+    /// Prospective phone.
+    pub lead_phone: Option<String>,
+    /// Lead source (`whatsapp`, `indicacao`, `site`, `outbound`, `outro`).
+    #[default]
+    pub source: String,
+    /// lead | qualified | proposal | negotiation | won | lost.
+    #[default]
+    pub stage: String,
+    /// Estimated commercial value in minor units (>= 0).
+    #[default]
+    pub estimated_cents: i64,
+    /// ISO 4217 currency code.
+    #[default]
+    pub currency: String,
+    /// Expected close date (`YYYY-MM-DD`).
+    pub expected_close_date: Option<String>,
+    /// Required loss reason when stage = `lost`.
+    pub lost_reason: Option<String>,
+    /// Draft quote generated from this opportunity, when converted.
+    pub converted_quote_id: Option<i64>,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+    /// Customer.
+    #[belongs_to]
+    pub customer: BelongsTo<Option<Customer>>,
+}
+
+/// A commercial proposal. Draft quotes are editable with multiple items;
+/// sent/approved quotes are immutable and evolve via explicit revisions.
 #[model]
 pub struct Quote {
     /// Unique identifier.
@@ -68,6 +165,17 @@ pub struct Quote {
     pub organization_id: i64,
     /// Customer.
     pub customer_id: i64,
+    /// Commercial number per organization (e.g. `ORC-0001`).
+    pub quote_number: Option<String>,
+    /// Optional target service location.
+    pub service_location_id: Option<i64>,
+    /// Commercial owner user id.
+    pub owner_user_id: Option<i64>,
+    /// Revision counter (`1`, `2`, ...).
+    #[default]
+    pub revision: i32,
+    /// Originating quote id when created via `revise`.
+    pub parent_quote_id: Option<i64>,
     /// Title.
     pub title: String,
     /// draft | sent | viewed | approved | rejected | expired | canceled | converted.
@@ -76,7 +184,16 @@ pub struct Quote {
     /// ISO 4217 currency code (defaults to BRL).
     #[default]
     pub currency: String,
-    /// Total in integer minor units.
+    /// Subtotal across lines before header discount.
+    #[default]
+    pub subtotal_cents: i64,
+    /// Header-level commercial discount in minor units.
+    #[default]
+    pub discount_cents: i64,
+    /// Total internal cost across lines in minor units (never exposed to portal).
+    #[default]
+    pub cost_total_cents: i64,
+    /// Final total in integer minor units.
     #[default]
     pub total_cents: i64,
     /// Optimistic concurrency version.
@@ -90,6 +207,16 @@ pub struct Quote {
     pub approved_by_user_id: Option<i64>,
     /// Approval channel (`internal` | `portal`).
     pub approval_channel: Option<String>,
+    /// Validity date (`YYYY-MM-DD`).
+    pub valid_until: Option<String>,
+    /// Payment terms.
+    pub payment_terms: Option<String>,
+    /// Execution deadline.
+    pub execution_deadline: Option<String>,
+    /// Commercial notes.
+    pub notes: Option<String>,
+    /// Terms and warranty conditions.
+    pub terms: Option<String>,
     /// When the record was created.
     pub created_at: Timestamp,
     /// When the record was last updated.
@@ -109,14 +236,31 @@ pub struct QuoteItem {
     pub organization_id: i64,
     /// Quote.
     pub quote_id: i64,
+    /// Optional source catalog item.
+    pub catalog_item_id: Option<i64>,
+    /// product | service.
+    #[default]
+    pub kind: String,
     /// Description.
     pub description: String,
+    /// Unit of measure (`un`, `h`, `m`).
+    #[default]
+    pub unit: String,
     /// Quantity (>= 1).
     #[default]
     pub quantity: i32,
+    /// Unit internal cost in minor units (>= 0).
+    #[default]
+    pub unit_cost_cents: i64,
     /// Unit price in integer minor units (>= 0).
     #[default]
     pub unit_price_cents: i64,
+    /// Line-level discount in minor units (>= 0).
+    #[default]
+    pub discount_cents: i64,
+    /// Display ordering within the quote.
+    #[default]
+    pub sort_order: i32,
     /// When the record was created.
     pub created_at: Timestamp,
     /// When the record was last updated.

@@ -1,25 +1,17 @@
-# SPEC-004 — CRM
+# SPEC-004 — CRM Profissional (R2)
 
-Status: IN_PROGRESS (M0/M1). First vertical slice IMPLEMENTED:
-tenant-scoped Customers (company/individual, document, email, phone)
-with web CRUD, RBAC (`crm.read`/`crm.write`), audit records and a
-cross-tenant test (`tests/customers.rs`: foreign customers answer 404
-and are never deleted by another tenant).
+Status: `VERIFIED` (R2).
 
-## Scope (full module, detailed at M1)
+## Requisitos
+- **FR-004-01:** Cadastro completo PF/PJ (`name`, `legal_name`, `kind`, `document`, `email`, `phone`, `tags`, `notes`, `status` `active`/`archived`, `archived_at`).
+- **FR-004-02:** Validação de dígitos verificadores para CPF (11 dígitos) e CNPJ (14 dígitos) quando informados; rejeitar com `422` documentos malformados.
+- **FR-004-03:** Edição, arquivamento (`POST /customers/{customer}/archive`) e restauração preservando histórico comercial/operacional (nunca deletar fisicamente clientes com propostas/OS).
+- **FR-004-04:** Busca textual (`q`), filtro por status (`active` / `archived` / `all`), ordenação determinística e paginação no servidor (`page`, `per_page`).
+- **FR-004-05:** Página de detalhes do cliente (`/customers/{customer}`) com abas: Resumo, Contatos, Locais, Orçamentos, Ordens de Serviço e Notas/Histórico.
+- **FR-004-06:** Exportação CSV autorizada (`GET /customers/export`) com proteção contra CSV Formula Injection (`=`, `+`, `-`, `@`, `\t`, `\r`).
+- **SEC-004-01:** Todo recurso é filtrado por `organization_id`; acesso cross-tenant retorna `404`.
 
-- FR-CRM-001 Customers PF/PJ with contacts, addresses, service
-  locations (a customer has many service locations). NOT_STARTED.
-- FR-CRM-002 Interactions history and notes. NOT_STARTED.
-- FR-CRM-003 Leads and opportunities pipeline. NOT_STARTED.
-- FR-CRM-004 Tags and segmentation. NOT_STARTED.
-- FR-CRM-005 CSV import and authorized export. NOT_STARTED.
-
-## Acceptance (slice)
-
-- AC-CRM-001 Given two organizations, when a user lists customers,
-  then only their organization's customers appear. (test)
-- AC-CRM-002 Given a foreign customer id, when the user deletes it,
-  then the response is 404 and the record still exists. (test)
-- AC-CRM-003 Given the create form, when a valid customer is submitted,
-  then it is stored in the active tenant with its kind. (test)
+## Critérios de Aceitação
+- **AC-CRM-001:** Given um CPF/CNPJ com dígito verificador inválido, When criar ou atualizar cliente, Then retorna `422`.
+- **AC-CRM-002:** Given um cliente com orçamento existente, When arquivar o cliente, Then status muda para `archived` preservando orçamento e OS; exclusão física continua bloqueada (`422`).
+- **AC-CRM-003:** Given um cliente com nome `=CMD|'/C calc'!A0`, When exportar CSV, Then o campo é sanitizado com prefixo `'` impedindo execução em planilhas.

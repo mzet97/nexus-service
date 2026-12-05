@@ -1,5 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
-import { FileText, Plus, RotateCcw, Smartphone } from 'lucide-react';
+import { FileDown, FileText, Plus, RotateCcw, Smartphone } from 'lucide-react';
 
 import { EmptyState } from '../../components/nexus/EmptyState';
 import { PageHeader } from '../../components/nexus/PageHeader';
@@ -164,13 +164,24 @@ export default function WorkOrders({ orders, customers = [], can_reopen = false,
                                                     {order.timezone ? ` (${order.timezone})` : ''}
                                                 </p>
                                             </div>
-                                            <Link
-                                                href={`/work-orders/${order.id}/report`}
-                                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
-                                            >
-                                                <FileText className="h-3.5 w-3.5" />
-                                                Relatório imprimível
-                                            </Link>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <a
+                                                    href={`/work-orders/${order.id}/pdf`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
+                                                >
+                                                    <FileDown className="h-3.5 w-3.5" />
+                                                    PDF
+                                                </a>
+                                                <Link
+                                                    href={`/work-orders/${order.id}/report`}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
+                                                >
+                                                    <FileText className="h-3.5 w-3.5" />
+                                                    Relatório
+                                                </Link>
+                                            </div>
                                         </div>
 
                                         {order.checklist.length > 0 && (

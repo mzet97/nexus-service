@@ -125,3 +125,52 @@ test('backoffice navigation hides developer tools behind advanced settings and k
     const adminResponse = await page.goto(BASE + '/admin');
     expect(adminResponse?.status()).toBe(404);
 });
+
+test('R2 commercial core journey: catalog -> pipeline lead -> multi-item quote editor -> PDF -> revision', async ({
+    page,
+}) => {
+    const email = `e2e-r2-${Date.now()}@example.com`;
+    await page.goto(BASE + '/register');
+    await page.getByLabel('Name').fill('Comercial R2');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+    await page.getByLabel('Confirm password').fill('correct-horse-battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('heading', { name: 'Painel operacional' })).toBeVisible();
+
+    // 1. Add item to Commercial Catalog
+    await page.getByRole('link', { name: 'Catálogo' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Catálogo de produtos e serviços' })).toBeVisible();
+    await page.getByLabel('Nome do item').fill('NVR 16 Canais 4K');
+    await page.getByLabel('Custo unitário (R$)').fill('600,00');
+    await page.getByLabel('Preço de venda (R$)').fill('1.200,00');
+    await page.getByRole('button', { name: 'Adicionar ao catálogo' }).click();
+    await expect(page.getByText('NVR 16 Canais 4K')).toBeVisible();
+    await expect(page.getByText('50.0%')).toBeVisible();
+
+    // 2. Create Lead in Pipeline and convert directly into Draft Quote
+    await page.getByRole('link', { name: 'Pipeline' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Pipeline comercial' })).toBeVisible();
+    await page.getByLabel('Título da oportunidade').fill('CFTV Galpão Logístico R2');
+    await page.getByLabel('Nome do lead (se novo)').fill('Galpão Logístico Sul');
+    await page.getByLabel('Valor estimado (R$)').fill('2.000,00');
+    await page.getByRole('button', { name: 'Adicionar ao pipeline' }).click();
+    await expect(page.getByText('CFTV Galpão Logístico R2')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Gerar orçamento' }).first().click();
+    await expect(page.getByRole('heading', { name: /ORC-0001/ })).toBeVisible();
+
+    // 3. Add 2nd item from catalog inside QuoteEditor
+    await page
+        .getByLabel('Selecionar do catálogo (opcional)')
+        .selectOption({ label: 'NVR 16 Canais 4K (R$ 1.200,00 / un)' });
+    await page.getByRole('button', { name: 'Adicionar item' }).click();
+    await expect(page.getByText('Itens da proposta (2)')).toBeVisible();
+
+    // 4. Send quote (locks draft) -> Create Revision 2
+    await page.getByRole('button', { name: 'Enviar ao cliente' }).click();
+    await expect(page.getByText('Esta versão da proposta é imutável')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Criar revisão 2' }).click();
+    await expect(page.getByText(/Revisão 2/)).toBeVisible();
+});

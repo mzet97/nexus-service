@@ -20,6 +20,7 @@ use crate::http::handlers::quotes::{active_tenant, active_write_tenant, tenant_c
 use crate::models::{Customer, OrganizationMembership, User, WorkOrder, WorkOrderChecklistItem};
 use crate::support::authorization::Permission;
 use crate::support::nexus_domain::WorkOrderStatus;
+use crate::support::pdf::{WorkOrderPdfCheck, WorkOrderPdfDocument, render_work_order_pdf};
 use crate::support::tenancy::TenantContext;
 
 /// Checklist templates by service type (SPEC-008 initial set).
@@ -507,8 +508,75 @@ fn ensure_order_access(tenant: &TenantContext, user: &User, order: &WorkOrder) -
     laravel::abort!(403, "You are not authorized to access this work order.");
 }
 
-/// Printable technical report for a work order (browser print fallback until
-/// persisted Rust PDF generation lands in SPEC-021 / R2-R3).
+/// Streams a real PDF 1.4 technical report for a work order (`FIND-015`).
+pub async fn pdf(user: Authenticated<User>, session: Session, order: WorkOrder) -> laravel::Result<Response> {
+    let tenant = active_tenant(&user, &session).await?;
+    tenant_order(&tenant, &order).await?;
+    ensure_order_access(&tenant, &user, &order)?;
+
+    let customer = Customer::find(order.customer_id).await?;
+    let items = WorkOrderChecklistItem::query()
+        .filter(
+            WorkOrderChecklistItem::work_order_id.eq(order.id)
+                & WorkOrderChecklistItem::organization_id.eq(tenant.organization.id),
+        )
+        .order_by(WorkOrderChecklistItem::id.asc())
+        .get()
+        .await?;
+
+    let checks: Vec<WorkOrderPdfCheck<'_>> = items
+        .iter()
+        .map(|i| WorkOrderPdfCheck {
+            label: &i.label,
+            required: i.required,
+            done: i.done,
+        })
+        .collect();
+
+    let status_label = match order.status.as_str() {
+        "draft" => "Rascunho",
+        "scheduled" => "Agendada",
+        "assigned" => "Atribuída",
+        "en_route" => "Em deslocamento",
+        "on_site" => "No local",
+        "in_progress" => "Em execução",
+        "paused" => "Pausada",
+        "awaiting_parts" => "Aguardando peças",
+        "awaiting_approval" => "Aguardando aprovação",
+        "completed" => "Concluída",
+        "canceled" => "Cancelada",
+        other => other,
+    };
+
+    let bytes = render_work_order_pdf(&WorkOrderPdfDocument {
+        organization_name: &tenant.organization.name,
+        order_id: order.id,
+        title: &order.title,
+        status_label,
+        customer_name: customer.as_ref().map(|c| c.name.as_str()).unwrap_or("Cliente"),
+        scheduled_for: order.scheduled_for.as_deref(),
+        timezone: &order.timezone,
+        report: order.report.as_deref(),
+        checklist: &checks,
+    });
+
+    let mut response = Response::new(bytes);
+    response
+        .headers_mut()
+        .insert("content-type", "application/pdf".parse().expect("valid header"));
+    response.headers_mut().insert(
+        "content-disposition",
+        format!("inline; filename=\"os-{}.pdf\"", order.id)
+            .parse()
+            .expect("valid header"),
+    );
+    response
+        .headers_mut()
+        .insert("cache-control", "private, no-store".parse().expect("valid header"));
+    Ok(response)
+}
+
+/// Printable technical report for a work order (browser print fallback).
 pub async fn report(user: Authenticated<User>, session: Session, order: WorkOrder) -> laravel::Result<Page> {
     let tenant = active_tenant(&user, &session).await?;
     tenant_order(&tenant, &order).await?;

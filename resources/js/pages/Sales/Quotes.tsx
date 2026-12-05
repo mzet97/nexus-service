@@ -1,5 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
-import { ArrowRightCircle, Plus } from 'lucide-react';
+import { ArrowRightCircle, ExternalLink, FileDown, Plus } from 'lucide-react';
 
 import { EmptyState } from '../../components/nexus/EmptyState';
 import { formatMoney, MoneyInput } from '../../components/nexus/MoneyInput';
@@ -10,6 +10,8 @@ import BackofficeLayout from '../../layouts/BackofficeLayout';
 interface Quote {
     id: number;
     customer_id: number;
+    quote_number?: string | null;
+    revision?: number;
     title: string;
     status: string;
     currency?: string;
@@ -52,7 +54,7 @@ export default function Quotes({ quotes, customers, organization }: Props) {
             <div className="mx-auto max-w-5xl px-6 py-8">
                 <PageHeader
                     title="Orçamentos e propostas"
-                    subtitle={`${organization.name} · Totais calculados no servidor em centavos com moeda explícita e conversão atômica idempotente em OS.`}
+                    subtitle={`${organization.name} · Editor multi-item com revisões imutáveis, PDF real e conversão atômica em OS.`}
                 />
 
                 <section className="mt-6 rounded-xl border border-[#26264A] bg-[#121226] p-5">
@@ -100,7 +102,7 @@ export default function Quotes({ quotes, customers, organization }: Props) {
                                     </div>
                                     <div className="sm:col-span-2">
                                         <label className="mb-1 block text-xs text-slate-400" htmlFor="item_description">
-                                            Descrição do serviço / equipamento
+                                            Descrição do serviço / equipamento inicial
                                         </label>
                                         <input
                                             id="item_description"
@@ -153,7 +155,7 @@ export default function Quotes({ quotes, customers, organization }: Props) {
                     {quotes.length === 0 ? (
                         <EmptyState
                             title="Nenhum orçamento criado ainda"
-                            description="Crie uma proposta acima, envie ao cliente e converta em ordem de serviço assim que aprovada."
+                            description="Crie uma proposta acima, adicione múltiplos itens no editor e baixe o PDF comercial."
                         />
                     ) : (
                         <ul className="space-y-3">
@@ -164,7 +166,15 @@ export default function Quotes({ quotes, customers, organization }: Props) {
                                 >
                                     <div>
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-semibold text-white">{quote.title}</span>
+                                            <span className="font-mono text-xs text-violet-300">
+                                                {quote.quote_number ?? `ORC-${quote.id}`} · Rev. {quote.revision ?? 1}
+                                            </span>
+                                            <Link
+                                                href={`/quotes/${quote.id}`}
+                                                className="font-semibold text-white hover:text-violet-300 hover:underline"
+                                            >
+                                                {quote.title}
+                                            </Link>
                                             <StatusBadge status={quote.status} />
                                         </div>
                                         <p className="mt-1 text-xs text-slate-400">
@@ -175,6 +185,22 @@ export default function Quotes({ quotes, customers, organization }: Props) {
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
+                                        <Link
+                                            href={`/quotes/${quote.id}`}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
+                                        >
+                                            <ExternalLink className="h-3.5 w-3.5" />
+                                            Abrir editor
+                                        </Link>
+                                        <a
+                                            href={`/quotes/${quote.id}/pdf`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
+                                        >
+                                            <FileDown className="h-3.5 w-3.5" />
+                                            PDF
+                                        </a>
                                         {(NEXT_ACTIONS[quote.status] ?? []).map((action) => (
                                             <Form
                                                 key={action.to}
