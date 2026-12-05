@@ -16,6 +16,8 @@ pub mod nexus_domain;
 #[cfg(feature = "pro")]
 pub mod pdf;
 #[cfg(feature = "pro")]
+pub mod qr;
+#[cfg(feature = "pro")]
 pub mod stripe;
 #[cfg(feature = "pro")]
 pub mod stripe_webhook;

@@ -94,6 +94,12 @@ impl Role {
                     | FieldOrdersExecute
                     | FieldOrdersComplete
                     | FieldOrdersReopen
+                    | AssetsRead
+                    | AssetsManage
+                    | ContractsRead
+                    | ServiceDeskRead
+                    | ServiceDeskManage
+                    | PreventiveManage
                     | FilesRead
                     | FilesWrite
                     | ReportsExport
@@ -110,6 +116,10 @@ impl Role {
                     | SalesQuotesSend
                     | SalesQuotesApprove
                     | SalesQuotesConvert
+                    | AssetsRead
+                    | ContractsRead
+                    | ContractsManage
+                    | ServiceDeskRead
                     | PortalAccessManage
                     | FilesRead
                     | FilesWrite
@@ -125,22 +135,46 @@ impl Role {
                     | FieldOrdersReadAssigned
                     | FieldOrdersCreate
                     | FieldOrdersAssign
+                    | AssetsRead
+                    | ContractsRead
+                    | ServiceDeskRead
+                    | ServiceDeskManage
+                    | PreventiveManage
                     | FilesRead
             ),
             Self::Technician => matches!(
                 permission,
-                OrganizationRead | SchedulingRead | FieldOrdersReadAssigned | FieldOrdersExecute | FieldOrdersComplete
+                OrganizationRead
+                    | SchedulingRead
+                    | FieldOrdersReadAssigned
+                    | FieldOrdersExecute
+                    | FieldOrdersComplete
+                    | AssetsRead
+                    | ServiceDeskRead
             ),
             Self::FinanceManager | Self::Billing => {
                 matches!(
                     permission,
-                    OrganizationRead | BillingRead | BillingManage | ReportsExport
+                    OrganizationRead | BillingRead | BillingManage | ContractsRead | ContractsManage | ReportsExport
                 )
             }
-            Self::InventoryManager => matches!(permission, OrganizationRead | FieldOrdersReadAll | FilesRead),
+            Self::InventoryManager => {
+                matches!(
+                    permission,
+                    OrganizationRead | FieldOrdersReadAll | AssetsRead | FilesRead
+                )
+            }
             Self::SupportAgent => matches!(
                 permission,
-                OrganizationRead | CrmCustomersRead | FieldOrdersReadAll | FieldOrdersCreate | FilesRead
+                OrganizationRead
+                    | CrmCustomersRead
+                    | FieldOrdersReadAll
+                    | FieldOrdersCreate
+                    | AssetsRead
+                    | ContractsRead
+                    | ServiceDeskRead
+                    | ServiceDeskManage
+                    | FilesRead
             ),
             // Legacy member role: operational read/write for M1 compatibility,
             // but cannot reopen completed orders, manage billing, or manage API/webhooks.
@@ -166,6 +200,13 @@ impl Role {
                     | FieldOrdersCreate
                     | FieldOrdersExecute
                     | FieldOrdersComplete
+                    | AssetsRead
+                    | AssetsManage
+                    | ContractsRead
+                    | ContractsManage
+                    | ServiceDeskRead
+                    | ServiceDeskManage
+                    | PreventiveManage
                     | PortalAccessManage
             ),
             Self::Viewer => matches!(
@@ -177,6 +218,9 @@ impl Role {
                     | SalesQuotesRead
                     | SchedulingRead
                     | FieldOrdersReadAll
+                    | AssetsRead
+                    | ContractsRead
+                    | ServiceDeskRead
             ),
         }
     }
@@ -235,6 +279,20 @@ pub enum Permission {
     FieldOrdersComplete,
     /// Reopen completed or canceled work orders (privileged action).
     FieldOrdersReopen,
+    /// View customer assets/equipment and resolve authorized QR labels.
+    AssetsRead,
+    /// Register and update customer assets/equipment.
+    AssetsManage,
+    /// View recurring service contracts and SLA definitions.
+    ContractsRead,
+    /// Create and manage recurring service contracts.
+    ContractsManage,
+    /// View service desk support tickets and SLA status.
+    ServiceDeskRead,
+    /// Open, triage, transition, and escalate service desk tickets.
+    ServiceDeskManage,
+    /// Create, toggle, and run preventive maintenance plans.
+    PreventiveManage,
     /// Issue or rotate customer portal access links.
     PortalAccessManage,
     /// View billing and subscriptions.

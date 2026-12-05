@@ -648,6 +648,182 @@ pub fn validate_evidence_upload(
     }
 }
 
+/// Typed lifecycle status for customer equipment/assets (SPEC-010 / R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetStatus {
+    /// Operational in the field.
+    Active,
+    /// Under repair or preventive maintenance.
+    Maintenance,
+    /// Decommissioned / retired.
+    Retired,
+}
+
+impl AssetStatus {
+    /// Parses a persisted or submitted asset status slug.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "active" => Some(Self::Active),
+            "maintenance" => Some(Self::Maintenance),
+            "retired" => Some(Self::Retired),
+            _ => None,
+        }
+    }
+
+    /// Canonical persisted slug.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Maintenance => "maintenance",
+            Self::Retired => "retired",
+        }
+    }
+}
+
+/// Typed lifecycle status for recurring service contracts (SPEC-006 / R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContractStatus {
+    /// Draft contract awaiting activation.
+    Draft,
+    /// Active recurring contract contributing to MRR.
+    Active,
+    /// Temporarily suspended.
+    Paused,
+    /// Term ended.
+    Expired,
+    /// Canceled.
+    Canceled,
+}
+
+impl ContractStatus {
+    /// Parses a persisted or submitted contract status slug.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "draft" => Some(Self::Draft),
+            "active" => Some(Self::Active),
+            "paused" => Some(Self::Paused),
+            "expired" => Some(Self::Expired),
+            "canceled" => Some(Self::Canceled),
+            _ => None,
+        }
+    }
+
+    /// Canonical persisted slug.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Active => "active",
+            Self::Paused => "paused",
+            Self::Expired => "expired",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    /// Allowed contract lifecycle transitions.
+    pub fn can_transition_to(self, next: Self) -> bool {
+        use ContractStatus::*;
+        matches!(
+            (self, next),
+            (Draft, Active)
+                | (Draft, Canceled)
+                | (Active, Paused)
+                | (Active, Expired)
+                | (Active, Canceled)
+                | (Paused, Active)
+                | (Paused, Canceled)
+        )
+    }
+}
+
+/// Typed lifecycle status for service desk support tickets (SPEC-007 / R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketStatus {
+    /// Newly opened incident.
+    Open,
+    /// Triaged and categorized.
+    Triaged,
+    /// Actively worked on (or escalated to a field work order).
+    InProgress,
+    /// Waiting on customer feedback or site access.
+    WaitingCustomer,
+    /// Incident resolved pending closure.
+    Resolved,
+    /// Formally closed.
+    Closed,
+    /// Canceled.
+    Canceled,
+}
+
+impl TicketStatus {
+    /// Parses a persisted or submitted ticket status slug.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "open" => Some(Self::Open),
+            "triaged" => Some(Self::Triaged),
+            "in_progress" => Some(Self::InProgress),
+            "waiting_customer" => Some(Self::WaitingCustomer),
+            "resolved" => Some(Self::Resolved),
+            "closed" => Some(Self::Closed),
+            "canceled" => Some(Self::Canceled),
+            _ => None,
+        }
+    }
+
+    /// Canonical persisted slug.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Triaged => "triaged",
+            Self::InProgress => "in_progress",
+            Self::WaitingCustomer => "waiting_customer",
+            Self::Resolved => "resolved",
+            Self::Closed => "closed",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    /// Whether the ticket is closed/canceled (cannot escalate).
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Closed | Self::Canceled)
+    }
+
+    /// Allowed ticket workflow transitions.
+    pub fn can_transition_to(self, next: Self) -> bool {
+        use TicketStatus::*;
+        matches!(
+            (self, next),
+            (Open, Triaged)
+                | (Open, InProgress)
+                | (Open, WaitingCustomer)
+                | (Open, Resolved)
+                | (Open, Canceled)
+                | (Triaged, InProgress)
+                | (Triaged, WaitingCustomer)
+                | (Triaged, Resolved)
+                | (Triaged, Canceled)
+                | (InProgress, WaitingCustomer)
+                | (InProgress, Resolved)
+                | (InProgress, Canceled)
+                | (WaitingCustomer, InProgress)
+                | (WaitingCustomer, Resolved)
+                | (WaitingCustomer, Canceled)
+                | (Resolved, Closed)
+                | (Resolved, InProgress)
+        )
+    }
+}
+
+/// Default `(sla_response_hours, sla_resolution_hours)` by ticket priority
+/// when no active service contract overrides the SLA.
+pub fn sla_hours_for_priority(priority: WorkOrderPriority) -> (i32, i32) {
+    match priority {
+        WorkOrderPriority::Urgent => (2, 8),
+        WorkOrderPriority::High => (4, 16),
+        WorkOrderPriority::Normal => (8, 48),
+        WorkOrderPriority::Low => (24, 72),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

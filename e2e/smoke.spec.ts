@@ -235,3 +235,57 @@ test('R3 field operations journey: versioned template -> work order -> schedulin
     await card.getByRole('button', { name: 'Cheguei ao local' }).click();
     await expect(card.getByText('No local')).toBeVisible();
 });
+
+test('R4 recurring operations journey: asset + authorized QR -> contract MRR -> ticket SLA escalation -> preventive OS generation', async ({
+    page,
+}) => {
+    const email = `e2e-r4-${Date.now()}@example.com`;
+    await page.goto(BASE + '/register');
+    await page.getByLabel('Name').fill('Recorrência R4');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+    await page.getByLabel('Confirm password').fill('correct-horse-battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('heading', { name: 'Painel operacional' })).toBeVisible();
+
+    // 1. Create Customer
+    await page.getByRole('link', { name: 'Clientes' }).first().click();
+    await page.getByLabel('Nome ou razão social').fill('Condomínio Atlântico R4');
+    await page.getByRole('button', { name: 'Cadastrar cliente' }).click();
+    await expect(page.getByText('Condomínio Atlântico R4')).toBeVisible();
+
+    // 2. Register Asset and open QR detail page
+    await page.getByRole('link', { name: 'Equipamentos & QR' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Equipamentos e ativos' })).toBeVisible();
+    await page.getByLabel('Nome do equipamento').fill('NVR 16CH Portaria R4');
+    await page.getByRole('button', { name: 'Registrar equipamento' }).click();
+    await expect(page.getByText('ATV-0001')).toBeVisible();
+    await page.getByRole('link', { name: 'Ficha & QR' }).first().click();
+    await expect(page.getByText('Etiqueta QR autorizada')).toBeVisible();
+
+    // 3. Create Active Recurring Contract and verify MRR
+    await page.getByRole('link', { name: 'Contratos & SLA' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Contratos recorrentes e SLA' })).toBeVisible();
+    await page.getByLabel('Título do contrato').fill('Manutenção Mensal CFTV R4');
+    await page.getByRole('button', { name: 'Cadastrar contrato ativo' }).click();
+    await expect(page.getByText('CTR-0001')).toBeVisible();
+    await expect(page.getByText(/R\$\s*1\.200,00/).first()).toBeVisible();
+
+    // 4. Open Service Desk Ticket and escalate to Work Order
+    await page.getByRole('link', { name: 'Chamados (SLA)' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Chamados e Service Desk (SLA)' })).toBeVisible();
+    await page.getByLabel('Assunto do incidente').fill('Câmera garagem offline R4');
+    await page.getByRole('button', { name: 'Registrar chamado' }).click();
+    await expect(page.getByText('CHM-0001')).toBeVisible();
+    await page.getByRole('button', { name: 'Escalar para OS' }).first().click();
+    await expect(page.getByText(/OS #\d+ gerada/)).toBeVisible();
+
+    // 5. Create Preventive Plan and generate cycle OS
+    await page.getByRole('link', { name: 'Preventivas' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Manutenção preventiva', exact: true })).toBeVisible();
+    await page.getByLabel('Título do plano').fill('Preventiva Mensal Portaria R4');
+    await page.getByRole('button', { name: 'Salvar plano preventivo' }).click();
+    await expect(page.getByText('Preventiva Mensal Portaria R4')).toBeVisible();
+    await page.getByRole('button', { name: 'Gerar OS do ciclo' }).first().click();
+    await expect(page.getByText(/Última OS gerada em/)).toBeVisible();
+});

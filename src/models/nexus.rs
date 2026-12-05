@@ -325,6 +325,14 @@ pub struct WorkOrder {
     pub priority: String,
     /// Optional source service template version used to seed the checklist.
     pub service_template_id: Option<i64>,
+    /// Optional linked customer equipment/asset (`SPEC-010`).
+    pub asset_id: Option<i64>,
+    /// Optional linked recurring contract (`SPEC-006`).
+    pub contract_id: Option<i64>,
+    /// Optional originating preventive maintenance plan (`SPEC-011`).
+    pub preventive_plan_id: Option<i64>,
+    /// Idempotency cycle key (`YYYY-MM-DD`) for preventive maintenance generation.
+    pub preventive_period_key: Option<String>,
     /// Title.
     pub title: String,
     /// draft | scheduled | assigned | en_route | on_site | in_progress | paused | awaiting_parts | awaiting_approval | completed | canceled.
@@ -496,6 +504,214 @@ pub struct PortalSession {
     /// When the session was created.
     pub created_at: Timestamp,
     /// When the session was last updated.
+    pub updated_at: Timestamp,
+
+    /// Customer.
+    #[belongs_to]
+    pub customer: BelongsTo<Customer>,
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+/// Customer equipment/asset installed at a service location with a unique
+/// authorized QR code (SPEC-010 / R4).
+#[model]
+pub struct CustomerAsset {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Customer who owns or operates the equipment.
+    pub customer_id: i64,
+    /// Optional service location where the asset is installed.
+    pub service_location_id: Option<i64>,
+    /// Sequential tenant asset tag (`ATV-0001`).
+    pub asset_tag: String,
+    /// Unique CSPRNG code embedded in the QR label (never leaks data publicly).
+    pub qr_code: String,
+    /// cctv_camera | nvr_dvr | access_control | network_switch | ups_power | alarm_panel | other.
+    #[default]
+    pub category: String,
+    /// Equipment display name.
+    pub name: String,
+    /// Manufacturer / brand.
+    pub manufacturer: Option<String>,
+    /// Model designation.
+    pub model: Option<String>,
+    /// Hardware serial number.
+    pub serial_number: Option<String>,
+    /// Installation date (`YYYY-MM-DD`).
+    pub installed_at: Option<String>,
+    /// Warranty expiration date (`YYYY-MM-DD`).
+    pub warranty_until: Option<String>,
+    /// active | maintenance | retired.
+    #[default]
+    pub status: String,
+    /// Technical notes.
+    pub notes: Option<String>,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Customer.
+    #[belongs_to]
+    pub customer: BelongsTo<Customer>,
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+/// Recurring maintenance/support contract with SLA targets and integer-cent MRR (SPEC-006 / R4).
+#[model]
+pub struct ServiceContract {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Customer.
+    pub customer_id: i64,
+    /// Sequential contract number per organization (`CTR-0001`).
+    pub contract_number: String,
+    /// Contract title.
+    pub title: String,
+    /// draft | active | paused | expired | canceled.
+    #[default]
+    pub status: String,
+    /// monthly | quarterly | semiannual | annual.
+    #[default]
+    pub billing_cycle: String,
+    /// Recurring monthly value in integer minor units (>= 0).
+    #[default]
+    pub monthly_value_cents: i64,
+    /// ISO 4217 currency code (defaults to BRL).
+    #[default]
+    pub currency: String,
+    /// First-response SLA target in hours (>= 1).
+    #[default]
+    pub sla_response_hours: i32,
+    /// Resolution SLA target in hours (>= sla_response_hours).
+    #[default]
+    pub sla_resolution_hours: i32,
+    /// Included preventive/support visits per month (>= 0).
+    #[default]
+    pub included_visits_per_month: i32,
+    /// Contract start date (`YYYY-MM-DD`).
+    pub starts_on: String,
+    /// Optional contract end date (`YYYY-MM-DD`).
+    pub ends_on: Option<String>,
+    /// Whether the contract auto-renews.
+    #[default]
+    pub auto_renew: bool,
+    /// Commercial/operational notes.
+    pub notes: Option<String>,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Customer.
+    #[belongs_to]
+    pub customer: BelongsTo<Customer>,
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+/// Service desk support ticket with automatic SLA tracking and atomic escalation to a work order (SPEC-007 / R4).
+#[model]
+pub struct ServiceTicket {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Customer.
+    pub customer_id: i64,
+    /// Optional service location.
+    pub service_location_id: Option<i64>,
+    /// Optional linked equipment/asset.
+    pub asset_id: Option<i64>,
+    /// Optional linked service contract (drives SLA targets).
+    pub contract_id: Option<i64>,
+    /// Staff member who opened the ticket.
+    pub opened_by_user_id: Option<i64>,
+    /// Staff member assigned to triage/handle the ticket.
+    pub assigned_user_id: Option<i64>,
+    /// Work order generated by atomic escalation, when escalated.
+    pub work_order_id: Option<i64>,
+    /// Sequential ticket number per organization (`CHM-0001`).
+    pub ticket_number: String,
+    /// Incident summary.
+    pub title: String,
+    /// Detailed description.
+    pub description: Option<String>,
+    /// low | normal | high | urgent.
+    #[default]
+    pub priority: String,
+    /// open | triaged | in_progress | waiting_customer | resolved | closed | canceled.
+    #[default]
+    pub status: String,
+    /// UTC deadline for first response.
+    pub sla_response_due_at: Option<Timestamp>,
+    /// UTC deadline for resolution.
+    pub sla_resolution_due_at: Option<Timestamp>,
+    /// Timestamp of first staff response/progression.
+    pub first_responded_at: Option<Timestamp>,
+    /// Timestamp when resolved.
+    pub resolved_at: Option<Timestamp>,
+    /// Optimistic concurrency version.
+    #[default]
+    pub version: i32,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Customer.
+    #[belongs_to]
+    pub customer: BelongsTo<Customer>,
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+/// Recurring preventive maintenance plan that idempotently spawns work orders (SPEC-011 / R4).
+#[model]
+pub struct PreventivePlan {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Customer.
+    pub customer_id: i64,
+    /// Optional service location.
+    pub service_location_id: Option<i64>,
+    /// Optional linked equipment/asset.
+    pub asset_id: Option<i64>,
+    /// Optional linked recurring contract.
+    pub contract_id: Option<i64>,
+    /// Optional versioned service template whose checklist is copied into generated OS.
+    pub service_template_id: Option<i64>,
+    /// Optional default technician assigned to generated OS.
+    pub assigned_user_id: Option<i64>,
+    /// Plan display title.
+    pub title: String,
+    /// Recurrence cadence in days (>= 7).
+    #[default]
+    pub frequency_days: i32,
+    /// Next scheduled preventive generation date (`YYYY-MM-DD`).
+    pub next_run_on: String,
+    /// Date of last generated preventive cycle (`YYYY-MM-DD`).
+    pub last_generated_on: Option<String>,
+    /// Most recently generated work order id.
+    pub last_work_order_id: Option<i64>,
+    /// Whether this preventive plan is active.
+    #[default]
+    pub active: bool,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
     pub updated_at: Timestamp,
 
     /// Customer.

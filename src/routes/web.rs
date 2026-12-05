@@ -4,8 +4,9 @@ use laravel::prelude::*;
 
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
-    admin, ai, api_keys, billing, catalog, customers, files, invitations, notifications, organizations, pipeline,
-    portal, quotes, scheduling, search, service_templates, webhooks, work_orders, workflows,
+    admin, ai, api_keys, assets, billing, catalog, contracts, customers, files, invitations, notifications,
+    organizations, pipeline, portal, preventive, quotes, scheduling, search, service_templates, tickets, webhooks,
+    work_orders, workflows,
 };
 use crate::http::handlers::{
     auth, dashboard, health, passwords, profile, projects, pwa, showcase, verification, welcome,
@@ -130,6 +131,24 @@ pub fn routes(route: &mut Router) {
             "/service-templates/{service_template}/toggle",
             service_templates::toggle,
         );
+        route.get("/assets", assets::index);
+        route.post("/assets", assets::store);
+        route.get("/assets/qr/{code}", assets::resolve_qr);
+        route.get("/assets/{customer_asset}", assets::show);
+        route.get("/assets/{customer_asset}/qr.svg", assets::qr_svg);
+        route.post("/assets/{customer_asset}/status", assets::update_status);
+        route.get("/contracts", contracts::index);
+        route.post("/contracts", contracts::store);
+        route.post("/contracts/{service_contract}/status", contracts::transition);
+        route.get("/tickets", tickets::index);
+        route.post("/tickets", tickets::store);
+        route.post("/tickets/{service_ticket}/transition", tickets::transition);
+        route.post("/tickets/{service_ticket}/escalate", tickets::escalate);
+        route.get("/preventive", preventive::index);
+        route.post("/preventive", preventive::store);
+        route.post("/preventive/run-due", preventive::run_due);
+        route.post("/preventive/{preventive_plan}/toggle", preventive::toggle);
+        route.post("/preventive/{preventive_plan}/generate", preventive::generate);
         route.get("/work-orders", work_orders::index);
         route.post("/work-orders", work_orders::store);
         route.post("/work-orders/{work_order}/transition", work_orders::transition);

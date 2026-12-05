@@ -73,13 +73,13 @@ const PLANS = [
     {
         name: 'Professional',
         price: 'R$ 199/mês',
-        badge: 'Em desenvolvimento (R2–R5)',
+        badge: 'Disponível (R2–R4)',
         highlight: false,
         features: [
             'Até 15 usuários · Tudo do Starter',
             'Pipeline Kanban, catálogo e orçamentos multi-item em PDF',
             'Agenda de despacho com conflitos, templates versionados e PWA',
-            'Contratos recorrentes e equipamentos com QR (R4)',
+            'Contratos com SLA, chamados, preventivas e equipamentos com QR',
             'Estoque operacional e cobranças Pix/Boleto (R5)',
         ],
     },

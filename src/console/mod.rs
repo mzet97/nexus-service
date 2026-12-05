@@ -11,7 +11,14 @@ fn schedule(schedule: &mut Schedule) {
     {
         schedule.call(prune_expired_invitations).daily();
         schedule.call(prune_orphan_files).daily();
+        schedule.call(generate_due_preventive_work_orders).daily();
     }
+}
+
+#[cfg(feature = "pro")]
+async fn generate_due_preventive_work_orders() -> laravel::Result<()> {
+    let _generated = crate::http::handlers::preventive::run_all_due_scheduled().await?;
+    Ok(())
 }
 
 #[cfg(feature = "pro")]

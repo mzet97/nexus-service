@@ -22,6 +22,7 @@ COPY src ./src
 COPY database ./database
 COPY build.rs ./
 COPY resources/views ./resources/views
+COPY public ./public
 RUN cargo build --release --locked
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS runtime
@@ -30,8 +31,10 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a8
 WORKDIR /app
 COPY --from=builder /app/target/release/nexus-service /usr/local/bin/app
 COPY --from=frontend /app/public/build ./public/build
+COPY public/favicon.ico public/og.png public/manifest.webmanifest public/sw.js ./public/
+COPY public/icons ./public/icons
 COPY resources/views ./resources/views
-COPY --chown=65534:65534 docker/empty-storage/ ./storage/
+COPY --chown=65532:65532 docker/empty-storage/ ./storage/
 USER nonroot
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/app"]

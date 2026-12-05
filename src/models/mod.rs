@@ -51,8 +51,9 @@ pub use invitation::OrganizationInvitation;
 pub use membership::{OrganizationMembership, OrganizationMembershipFactory};
 #[cfg(feature = "pro")]
 pub use nexus::{
-    CatalogItem, CustomerContact, PortalSession, PortalToken, Quote, QuoteItem, SalesOpportunity, ServiceLocation,
-    ServiceTemplate, WorkOrder, WorkOrderChecklistItem, WorkOrderEvidence,
+    CatalogItem, CustomerAsset, CustomerContact, PortalSession, PortalToken, PreventivePlan, Quote, QuoteItem,
+    SalesOpportunity, ServiceContract, ServiceLocation, ServiceTemplate, ServiceTicket, WorkOrder,
+    WorkOrderChecklistItem, WorkOrderEvidence,
 };
 #[cfg(feature = "pro")]
 pub use notification_preference::NotificationPreference;
