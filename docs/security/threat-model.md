@@ -1,26 +1,26 @@
-# Threat Model (STRIDE) — living document, detailed at M5
+# Threat Model (STRIDE) — Nexus Service (`R0`–`R4` Verified)
 
-- **Spoofing:** session fixation, credential stuffing → native auth, throttled login, session regeneration on login, Secure/HttpOnly/SameSite cookies, CSRF protection.
-- **Tampering:** webhook forgery/replay, mass assignment → signed webhooks + timestamp + idempotency keys, fill structs (`#[laravel::input(fills = …)]`), typed validation.
-- **Repudiation:** sensitive actions without trail → append-only audit logs (actor, tenant, action, resource, correlation ID, outcome; never secrets).
-- **Information Disclosure:** IDOR / cross-tenant access / error leakage → tenant-scoped queries, policies, 404-over-403, redacted logs, hashed API keys (full value shown once).
-- **Denial of Service:** brute force, quota exhaustion → rate limiting per user/org/IP, concurrent-safe usage metering, upload size/type validation.
-- **Elevation of Privilege:** role escalation, SSRF via webhook targets → backend RBAC enforcement, SSRF denylist (loopback, link-local, metadata endpoints, unsafe redirects), path-traversal-safe storage keys.
+Atualizado em 2026-12-05. Nenhum controle é declarado sem evidência em código e testes automatizados (Princípio XI).
 
-Controls map to OWASP categories (SQLi via bound typed queries, XSS via Inertia escaping + CSP/security headers, insecure deserialization avoided). LGPD/GDPR: technical controls documented; no automatic legal-compliance claim.
+## Resumo por Categoria STRIDE
 
-## Per-Module STRIDE (expanded)
+- **Spoofing:** autenticação nativa Laravel Rust, `Throttle` em login/registro/reset/portal, regeneração de sessão, cookies `Secure`/`HttpOnly`/`SameSite`, CSRF nativo, magic links CSPRNG (`laravel::str::random(48)`) de uso único (15 min) trocados por `PortalSession` isolada.
+- **Tampering:** webhooks Stripe assinados + idempotência transacional sob `FOR UPDATE`; conversões críticas (`quotes::convert`, `pipeline::convert_quote`, `scheduling::dispatch`, `work_orders::transition`, `tickets::escalate`, `preventive::generate_for_plan`) dentro de `db::transaction_with_attempts(3)` + `lock_for_update()` + `UNIQUE`/`CHECK`/FKs no PostgreSQL; checklists idempotentes (`expected_version`, `operation_id`).
+- **Repudiation:** `audit_logs` append-only cobrindo mutações de CRM, propostas, overrides de conflito de agenda, contratos, chamados, ativos, evidências e acessos ao portal (sem gravar segredos).
+- **Information Disclosure:** queries sempre filtradas por `organization_id`, `404` cross-tenant (em vez de `403`), isolamento por `assigned_user_id` para técnicos em campo, DTOs e PDFs externos do portal sem `unit_cost_cents`/`cost_total_cents`/rascunhos, QR de ativos exigindo autenticação + tenant match (`/assets/qr/{code}` → `/login` se anônimo, `404` se cross-tenant), `Cache-Control: private, no-store` em evidências e PDFs, `Referrer-Policy: no-referrer` em magic links, CSV com neutralização de *Formula Injection* (`csv_safe_cell`), Service Worker `/sw.js` que **nunca** cacheia HTML/Inertia/API/evidências.
+- **Denial of Service:** `Throttle` por bucket nas rotas públicas/auth/portal/API/AI, validação estrita de tamanho (5 MiB) e MIME allowlist em evidências, paginação server-side e eliminação de N+1 em listagens.
+- **Elevation of Privilege:** RBAC tipado (`enum Role` + `enum Permission` em `src/support/authorization.rs`), `TenantContext::active_for_write` proibindo fallback silencioso de tenant, bloqueio de reabertura de OS concluída sem `FieldOrdersReopen`, conta demo com `is_platform_admin = false` + guarda `APP_ENV`/`NEXUS_DEMO_MODE`, bloqueio SSRF IPv4 + IPv6 (ULA, link-local, multicast, CGNAT, IPv4-mapped), runtime distroless `nonroot` e Service Account dedicada `nexus-service-run` no GCP com acesso restrito aos 4 segredos `nexus-*`.
 
-| Module | Main threats | Controls in place today | Residual / planned |
+## Matriz de Controles por Módulo
+
+| Módulo | Principais Ameaças | Controles Verificados Hoje | Residual / Planejado |
 |---|---|---|---|
-| Identity (003) | Spoofing (credential stuffing, fixation), enumeration | Framework session regeneration, bcrypt, lowercase-unique e-mail, generic credential errors | Login throttling policy, MFA, verification/reset (SPEC-003 tasks) |
-| Tenancy/Orgs (004/006) | Information disclosure (IDOR), elevation via role edits | Membership-resolved context, 404-hiding, last-owner invariant, hashed expiring invitations | Slug routing + RLS evaluation |
-| Authorization (005) | Elevation of privilege | Backend permission matrix on every mutation, platform/org separation | Custom roles, per-resource policies |
-| Billing (007/008/009) | Tampering (state forgery), repudiation, quota races | Explicit state machine, provider boundary, fake forbidden in prod, idempotent metering + audit | Signed webhooks, atomic quota hardening, reconciliation (SPEC-018/025) |
-| API (017) | Spoofing (stolen tokens), DoS | SHA-256 token hashes, guard on all v1 routes, consistent errors | Key scopes/rotation, rate-limit headers |
-| Admin/Audit (015/016) | Elevation, repudiation gaps | Global flag gate (404), append-only audit with actor/tenant | Auth-event coverage, retention, tamper-evidence |
-| Jobs/Workflows (012/013) | Tampering via replay, stuck runs | Idempotent steps/jobs, unique workflow starts, persisted state | Outbox (ADR-012), interruption chaos tests |
-| Storage/Search/Realtime (014/019/020) | Disclosure via paths/snippets/channels | Specified controls before implementation (private-by-default, filtered search, private channels) | Implemented with their milestones |
-| Distribution (027) | Disclosure of Pro source/secrets | Denylist generator + secret scan, no git history in artifacts | Standalone-compile gate, CI enforcement |
-
-Method: STRIDE per category (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege), reviewed at each release gate (SPEC-025/029). No control is claimed before it exists in code and tests.
+| Identity & Tenancy | Spoofing, IDOR, fallback silencioso de tenant | Sessão Laravel Rust, `Throttle`, `TenantContext::active_for_write`, `404` cross-tenant | MFA, passkeys, backport `KIT-05` em API keys |
+| RBAC & Field Service | Técnico ver/editar OS de colegas ou reabrir OS encerrada | `Role`/`Permission` tipados, filtro `assigned_user_id`, bloqueio terminal + `FieldOrdersReopen` | Papéis customizados por tenant |
+| Customer Portal | Vazamento de token em URL/logs/Referer, vazamento de custo | `POST` transacional, flash `no-store`, magic link 15m single-use, `PortalSession` `HttpOnly`, `no-referrer`, PDF sem custos | Login opcional por conta de cliente (`portal_users`) |
+| Commercial & CRM | Race condition na conversão, overflow monetário, CSV injection | `FOR UPDATE` + `UNIQUE(quote_id)`, `checked_mul`/`checked_add`, validação CPF/CNPJ, `csv_safe_cell` | Assinatura eletrônica avançada |
+| Scheduling & Preventive | Double-booking de técnico, duplicidade de OS preventiva | `FOR UPDATE` + `409 Conflict` + override auditado, `UNIQUE(preventive_plan_id, preventive_period_key)` | Worker Cloud Run Job dedicado (ADR-014) |
+| Assets & Evidences | Acesso público via QR, path traversal, upload XSS | `/assets/qr/{code}` autenticado + tenant `404`, rejeição `/`, `\`, `..`, MIME allowlist, `nosniff`, disco privado | Bucket S3/GCS dedicado em produção |
+| PWA (`/sw.js`) | Cache de dados autenticados em dispositivo compartilhado | Allowlist estrita apenas para `/manifest.webmanifest`, `/icons/*`, `/build/assets/*`; `X-Inertia` e HTML nunca entram no cache | Limpeza de IndexedDB no logout (SPEC-018) |
+| Webhooks & Billing | SSRF IPv4/IPv6, replay/perda de evento Stripe | Denylist IPv4/IPv6 completa, transação + `FOR UPDATE` + retry quando `processed_at IS NULL` | Pinagem de IP contra DNS rebinding |
+| Cloud Run & Supply Chain | Segredos compartilhados, container privilegiado, CVEs | SA `nexus-service-run` + `nexus-*` secrets, distroless `nonroot`, SHA pinning em CI, `security.yml` + `deny.toml` + `gitleaks` | Banco Neon exclusivo + rotação periódica |

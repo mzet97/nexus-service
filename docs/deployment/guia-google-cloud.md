@@ -1,123 +1,80 @@
-# Guia de publicação no Google Cloud (Cloud Run)
+# Guia de Publicação e Operação no Google Cloud (Cloud Run) — Nexus Service
 
-Guia operacional em português para publicar e operar a demonstração do
-Laravel Rust SaaS Kit no Google Cloud. Estado atual: projeto `rust-saas`,
-região `us-central1`, faturamento ativo. Nada aqui pede sua senha ou
-chaves privadas no chat.
+Guia operacional em português para publicar, monitorar e rotacionar segredos do **Nexus Service** no Google Cloud Run.
 
-## 1–3. Conta, faturamento e projeto
+- **Projeto GCP:** `rust-saas` · **Região:** `us-central1`
+- **Serviço Cloud Run:** `nexus-service`
+- **URL pública ativa:** https://nexus-service-owd2wt6pnq-uc.a.run.app
+- **Job de migrations:** `nexus-service-migrate`
+- **Service Account de runtime (isolada):** `nexus-service-run@rust-saas.iam.gserviceaccount.com`
+- **Imagem Docker (Artifact Registry):** `us-central1-docker.pkg.dev/rust-saas/apps/nexus-service`
 
-Você já tem: conta Google autenticada no `gcloud`, projeto `rust-saas`
-com faturamento ativo. Para conferir a qualquer momento:
+---
 
-```bash
-gcloud auth list
-gcloud config get-value project        # rust-saas
-gcloud billing projects describe rust-saas
-```
+## 1. Isolamento de Identidade e Segredos (`FIND-017`)
 
-## 4–6. CLI, autenticação e APIs
+O Nexus Service utiliza conta de serviço e segredos dedicados, separados do `laravel-rust-saas-kit`:
 
-```bash
-gcloud --version                       # já instalado nesta máquina
-gcloud services list --enabled --project=rust-saas
-```
+- **Runtime SA:** `nexus-service-run@rust-saas.iam.gserviceaccount.com` possui `roles/secretmanager.secretAccessor` **exclusivamente** nos 4 segredos abaixo (menor privilégio).
+- **Segredos no Secret Manager:**
+  - `nexus-app-key` — chave CSPRNG exclusiva do Nexus Service (sessões/cookies isolados)
+  - `nexus-database-url` — connection string PostgreSQL (Neon)
+  - `nexus-stripe-secret-key` — chave Stripe (Platform Billing)
+  - `nexus-stripe-webhook-secret` — segredo de assinatura de webhooks Stripe
 
-APIs necessárias (já habilitadas): `run`, `artifactregistry`,
-`secretmanager`, `iamcredentials`, `sts`, `logging`, `billingbudgets`.
-
-## 7–10. Artifact Registry, service accounts, WIF e GitHub Actions
-
-Tudo isso é criado pelo script idempotente (pode rodar de novo sem
-duplicar nada):
+Para rotacionar qualquer segredo sem imprimir o valor no terminal:
 
 ```bash
-sh infra/gcp/scripts/setup.sh
+printf '%s' "NOVO_VALOR" | gcloud secrets versions add nexus-database-url --project=rust-saas --data-file=-
 ```
 
-Ele cria: repositório Docker `apps`, contas `saas-kit-run` (runtime, só
-lê os segredos do app) e `saas-kit-deployer` (deploy), e a federação
-Workload Identity que deixa o GitHub Actions se autenticar **sem chave
-JSON** — restrita ao repositório `mzet97/laravel-rust-saas-kit`. As
-variáveis do GitHub (`GCP_PROJECT`, `GCP_REGION`, provider e service
-account) já estão configuradas no repositório.
+> **Recomendação antes de clientes pagantes:** apontar `nexus-database-url` para um banco/projeto Neon exclusivo do Nexus Service (evitando compartilhar o banco com o ambiente do `laravel-rust-saas-kit`) e configurar `FILESYSTEM_DISK=s3` para persistência de evidências de OS (o filesystem do Cloud Run é efêmero).
 
-## 11. Secret Manager
+---
 
-Segredos existentes: `app-key` (gerada nova para produção),
-`database-url` (Neon), `stripe-secret-key` e `stripe-webhook-secret`
-(chaves de **teste**). Para atualizar um valor, sem nunca imprimi-lo:
+## 2. Deploy Automatizado (GitHub Actions — Manual-First)
+
+O pipeline está em `.github/workflows/deploy-google-cloud.yml` e usa autenticação OIDC via Workload Identity Federation (sem chaves JSON).
+
+Para publicar uma nova revisão a partir da `main`:
 
 ```bash
-printf '%s' "NOVO_VALOR" | gcloud secrets versions add database-url --project=rust-saas --data-file=-
+gh workflow run deploy-google-cloud.yml -R mzet97/nexus-service --ref main \
+  -f run_migrations=true \
+  -f demo_mode=false
 ```
 
-## 12. Banco de dados (Neon)
+Etapas executadas pelo pipeline:
+1. Build multi-stage do `Dockerfile` (Node 24 Vite + Rust 1.99 `--release --locked` + runtime `gcr.io/distroless/cc-debian13:nonroot`) e push por SHA + `latest`.
+2. Atualização e execução do Cloud Run Job `nexus-service-migrate` (`migrate --force`).
+3. Deploy do serviço `nexus-service` com `APP_ENV=production`, `APP_DEBUG=false`, `NEXUS_DEMO_MODE=false` (padrão), `min-instances=0`, `max-instances=2`, `512Mi`.
+4. Atualização automática de `APP_URL` para a URL do serviço e smoke tests (`/health/live`, `/api/health/ready`, `/`).
 
-A connection string do Neon fica no segredo `database-url`. As
-migrations **não** rodam na subida das instâncias: rodam num Cloud Run
-Job (`laravel-rust-saas-kit-migrate`) executado pelo pipeline antes da
-nova revisão receber tráfego.
+---
 
-## 13–15. Deploy manual e automatizado
-
-Manual (local, para emergências), a partir da raiz do projeto:
+## 3. Verificação, Logs e Operação
 
 ```bash
-gcloud builds submit --tag us-central1-docker.pkg.dev/rust-saas/apps/laravel-rust-saas-kit:manual .  # ou docker build/push
-gcloud run jobs execute laravel-rust-saas-kit-migrate --region us-central1 --wait
-gcloud run deploy laravel-rust-saas-kit --image us-central1-docker.pkg.dev/rust-saas/apps/laravel-rust-saas-kit:manual --region us-central1
+# Conferir URL, revisão ativa e conta de serviço
+gcloud run services describe nexus-service \
+  --project=rust-saas --region=us-central1 \
+  --format="table(status.url,status.latestReadyRevisionName,spec.template.spec.serviceAccountName)"
+
+# Ler logs recentes
+gcloud run services logs read nexus-service --project=rust-saas --region=us-central1 --limit=50
+
+# Executar migrations manualmente (quando necessário)
+gcloud run jobs execute nexus-service-migrate --project=rust-saas --region=us-central1 --wait
+
+# Smoke checks rápidos
+URL=$(gcloud run services describe nexus-service --project=rust-saas --region=us-central1 --format="value(status.url)")
+curl -sf "$URL/health/live"
+curl -sf "$URL/api/health/ready"
+curl -sf -o /dev/null -w "%{http_code}\n" "$URL/manifest.webmanifest"
 ```
 
-Automatizado (o caminho normal): GitHub → Actions → **Deploy to Google
-Cloud Run** → Run workflow. O pipeline compila a imagem, executa as
-migrations, publica a nova revisão e roda smoke tests na URL pública.
-Deploy automático a cada push na `main` está **desligado** por enquanto,
-de propósito.
+---
 
-## 16. URL pública
+## 4. Execução Assíncrona (ADR-014)
 
-```bash
-gcloud run services describe laravel-rust-saas-kit --region us-central1 --format="value(status.url)"
-```
-
-## 17. Logs
-
-```bash
-gcloud run services logs read laravel-rust-saas-kit --region us-central1 --limit 50
-```
-
-Erros 5xx e cold starts aparecem no Cloud Logging do console do projeto.
-
-## 18. Alertas financeiros
-
-Existe um orçamento de **R$ 50** com alertas em **R$ 5, R$ 10, R$ 25 e
-R$ 50** (10/20/50/100%). Alerta **não é** bloqueio automático de
-cobrança — ele avisa por e-mail; quem age é você (ver item 20). Para ver:
-
-```bash
-gcloud billing budgets list --billing-account=013696-C6A2D4-30F78B
-```
-
-## 19. Rollback
-
-Cada deploy cria uma revisão nova sem apagar a anterior. Voltar é mover
-o tráfego:
-
-```bash
-gcloud run revisions list --service laravel-rust-saas-kit --region us-central1
-gcloud run services update-traffic laravel-rust-saas-kit --region us-central1 --to-revisions <REVISAO_ANTERIOR>=100
-```
-
-## 20. Remover tudo (parar qualquer cobrança)
-
-```bash
-gcloud run services delete laravel-rust-saas-kit --region us-central1
-gcloud run jobs delete laravel-rust-saas-kit-migrate --region us-central1
-gcloud artifacts repositories delete apps --location us-central1
-gcloud secrets list --format="value(name)" | xargs -I{} gcloud secrets delete {} --quiet
-```
-
-Com `min-instances 0`, um serviço parado sem tráfego custa ~R$ 0, mas a
-remoção acima elimina também registry e segredos. O banco Neon é
-removido no painel do Neon.
+Como o serviço HTTP roda com `min-instances=0` para controle de custos, filas persistentes e o agendamento diário de preventivas (`src/console/mod.rs`) em produção contínua requerem o provisionamento opcional de um Cloud Run Job `nexus-service-worker` acionado pelo Cloud Scheduler — consulte `docs/decisions/adr-014-cloud-run-async-execution.md`.
