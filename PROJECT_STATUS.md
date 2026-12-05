@@ -4,7 +4,7 @@
 - **Milestone atual:** **R0 VERIFIED** · **R1 VERIFIED** · **R2 VERIFIED** · **R3 VERIFIED** · **R4 (Recurring Operations) VERIFIED** · Próximo: **R5 (Financial & Inventory)**
 - **Fundação:** Laravel Rust SaaS Kit (upstream sincronizado `f7b41fa`, 2026-12-04), `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
 - **Repositório:** `mzet97/nexus-service` (local: `Nexus Service/`)
-- **Deploy público anterior:** `https://nexus-service-owd2wt6pnq-uc.a.run.app` (pendente de rotação de segredos dedicados `nexus-service-*` e aprovação explícita do proprietário antes de novo deploy)
+- **Deploy público ativo:** `https://nexus-service-owd2wt6pnq-uc.a.run.app` · Revisão **`nexus-service-00006-65c`** · Run GitHub Actions `47489673177` (`success`, `nexus-service-run@rust-saas.iam.gserviceaccount.com`, `nexus-*` secrets dedicados, `demo_mode=false`)
 
 ## Evidências Verificadas (2026-12-05)
 
@@ -52,5 +52,5 @@
 - Separação estrita Platform Billing (Stripe) vs. Merchant Billing (Asaas sandbox: Pix/Boleto/Webhooks/Reconciliação).
 
 ## Limitações Honestas / Pendentes
-- Consulte `docs/known-limitations.md` e `docs/audit/recovery-matrix.md`.
-- Deploy público permanece sob controle manual do proprietário (requer criação/rotação de secrets `nexus-*` no GCP Secret Manager antes do próximo deploy).
+- Consulte `docs/known-limitations.md` e `docs/audit/recovery-matrix.md` (**20/20 findings `FIND-001`..`FIND-020` em `VERIFIED`**).
+- Nota operacional: os segredos dedicados `nexus-database-url`, `nexus-stripe-secret-key` e `nexus-stripe-webhook-secret` já estão em slots isolados no Secret Manager (`nexus-app-key` já é exclusivo); recomenda-se rotacionar o banco Neon para um projeto/database separado do `laravel-rust-saas-kit` antes de receber clientes pagantes.
