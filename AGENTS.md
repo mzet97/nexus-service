@@ -46,12 +46,12 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 
-## This Product: Laravel Rust SaaS Kit
+## This Product: Nexus Service (built on Laravel Rust SaaS Kit)
 
-- Governed by `.specify/memory/constitution.md`; specs in `specs/` (progressive/Just-in-Time detail). Do not announce unverified features as available.
-- Commercial-first: landing/pricing/demo/docs ship from M1; external publication requires explicit owner authorization.
-- Boundaries: SaaS Core / Community / Pro / Customer / Example (Projects) / Framework adapters. Extend via extension points; never fork the core to add a feature, and never copy a component to vary one behavior.
-- Community → Pro upgrade must preserve data (forward migrations, initial-tenant backfill, backup first, migration tests).
-- Money: integer minor units or fixed-precision decimal, explicit currency, idempotency — never `f64`.
-- Tenant safety: never trust a client-supplied tenant id; prefer 404 over 403 for cross-tenant existence.
+- Governed by `.specify/memory/constitution.md` (15 principles, Brownfield SDD v2); specs in `specs/` (`000`–`037`, Progressive SDD); recovery tracking in `docs/audit/brownfield-assessment.md` and `docs/audit/recovery-matrix.md`. Never announce unverified features as available.
+- Product-first, not a starter-kit demo: never expose developer navigation (`Projects`, `API Keys`, `Webhooks`, `AI Playground`, `Platform Admin`) in the business backoffice primary menu, and never conflate the kit's fair-code license with Nexus Service customer subscription plans.
+- Boundaries: SaaS Core (reused from `laravel-rust-saas-kit`, tracked in `docs/architecture/upstream-baseline.md`) vs. Nexus Domain Modules (`docs/architecture/core-extension-contract.md`). Platform Billing (Stripe) and Merchant Billing (Asaas) are strictly isolated contexts.
+- Security & Tenancy: typed `Role`/`Permission` in `src/support/authorization.rs`; never trust a client-supplied tenant id; prefer 404 over 403 for cross-tenant existence; use `TenantContext::active_for_write` on writes (no silent tenant fallback); CSPRNG (`laravel::str::random(48)`) for secrets; never emit secrets via `GET` or query strings; demo accounts must never have `is_platform_admin = true`.
+- Transactional Integrity & Money: integer minor units (`i64`) + explicit `currency` + `checked_mul`/`checked_add` — never `f64` or silent negative clamping. Critical transitions (`quotes::convert`, `work_orders::transition`, checklist updates, webhook deduplication) must run inside `db::transaction` + `lock_for_update()` with database constraints (FKs, `UNIQUE`, `CHECK`).
+- Nexus skills: also load `.agents/skills/nexus-brownfield-sdd`, `nexus-security`, `nexus-domain`, and `nexus-ui-ux` when working on Nexus modules.
 - CLI: `cargo run --bin saas-kit -- setup|doctor|make:module <Name>`. Docker in this environment: `distrobox-host-exec docker compose ...`.
