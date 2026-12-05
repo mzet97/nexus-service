@@ -20,6 +20,19 @@ interface Checklist {
     has_subscription: boolean;
 }
 
+interface RecentOrder {
+    id: number;
+    title: string;
+    status: string;
+}
+
+interface RecentQuote {
+    id: number;
+    title: string;
+    status: string;
+    total_cents: number;
+}
+
 interface Metrics {
     customers: number;
     open_work_orders: number;
@@ -32,6 +45,8 @@ interface Props {
     projects: Project[];
     checklist?: Checklist;
     metrics?: Metrics;
+    recent_orders?: RecentOrder[];
+    recent_quotes?: RecentQuote[];
     organization_id?: number;
     locale?: Locale;
 }
@@ -45,7 +60,16 @@ const TOUR: { key: keyof Checklist; label: string; href: string }[] = [
     { key: 'has_subscription', label: 'Start a subscription', href: '/billing' },
 ];
 
-export default function Dashboard({ name, projects, checklist, metrics, organization_id, locale = 'en-US' }: Props) {
+export default function Dashboard({
+    name,
+    projects,
+    checklist,
+    metrics,
+    recent_orders = [],
+    recent_quotes = [],
+    organization_id,
+    locale = 'en-US',
+}: Props) {
     // Live updates (SPEC-020): reload when the organization channel
     // reports a new project or member. Guests never reach this page.
     useEcho(organization_id ? `organizations.${organization_id}` : 'noop', 'ProjectCreated', () => {
@@ -95,73 +119,65 @@ export default function Dashboard({ name, projects, checklist, metrics, organiza
                     </section>
                 )}
 
-                {checklist && (
-                    <section
-                        className="mt-8 rounded-xl border border-zinc-200 p-5 dark:border-zinc-800"
-                        aria-label="Guided tour"
-                    >
-                        <h2 className="font-medium">Try the whole kit in 5 minutes</h2>
-                        <p className="mt-1 text-sm text-zinc-500">
-                            Every step runs against real data in your organization. Press Ctrl+K anywhere to search.
-                        </p>
-                        <ol className="mt-4 space-y-2">
-                            {TOUR.map((step) => (
-                                <li key={step.key} className="flex items-center gap-3 text-sm">
-                                    <span
-                                        aria-hidden
-                                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
-                                            checklist[step.key]
-                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                                                : 'bg-zinc-100 text-zinc-400 dark:bg-zinc-900'
-                                        }`}
-                                    >
-                                        {checklist[step.key] ? '✓' : '·'}
-                                    </span>
-                                    {checklist[step.key] ? (
-                                        <span className="text-zinc-400 line-through">{step.label}</span>
-                                    ) : (
-                                        <Link href={step.href} className="hover:underline">
-                                            {step.label} →
-                                        </Link>
-                                    )}
-                                </li>
-                            ))}
-                        </ol>
-                    </section>
-                )}
-
-                <section className="mt-8">
-                    <div className="flex items-center justify-between">
-                        <h2 className="font-medium">
-                            {t(locale, 'yourProjects')} ·{' '}
-                            {plural(locale, projects.length, {
-                                one: t(locale, 'projectsCountOne'),
-                                other: t(locale, 'projectsCountOther'),
-                            })}
-                        </h2>
-                        <Link href="/projects" className="text-sm text-zinc-500 hover:underline">
-                            {t(locale, 'manageProjects')} →
-                        </Link>
-                    </div>
-                    {projects.length === 0 ? (
-                        <p className="mt-4 rounded-xl border border-dashed border-zinc-200 p-8 text-center text-sm text-zinc-400 dark:border-zinc-800">
-                            {t(locale, 'noProjects')}{' '}
-                            <Link href="/projects" className="underline">
-                                Create one
+                <section className="mt-8 grid gap-6 lg:grid-cols-2">
+                    <div>
+                        <div className="flex items-center justify-between">
+                            <h2 className="font-medium">Recent work orders</h2>
+                            <Link href="/work-orders" className="text-sm text-zinc-500 hover:underline">
+                                All work orders →
                             </Link>
-                        </p>
-                    ) : (
-                        <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
-                            {projects.map((project) => (
-                                <li key={project.id} className="flex items-center justify-between py-3">
-                                    <span className="font-medium">{project.name}</span>
-                                    <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-900">
-                                        {project.status}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
+                        </div>
+                        {recent_orders.length === 0 ? (
+                            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-400 dark:border-zinc-800">
+                                No work orders yet.{' '}
+                                <Link href="/quotes" className="underline">
+                                    Convert an approved quote
+                                </Link>
+                            </p>
+                        ) : (
+                            <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
+                                {recent_orders.map((order) => (
+                                    <li key={order.id} className="flex items-center justify-between py-3">
+                                        <span className="font-medium">{order.title}</span>
+                                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-900">
+                                            {order.status}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                    <div>
+                        <div className="flex items-center justify-between">
+                            <h2 className="font-medium">Recent quotes</h2>
+                            <Link href="/quotes" className="text-sm text-zinc-500 hover:underline">
+                                All quotes →
+                            </Link>
+                        </div>
+                        {recent_quotes.length === 0 ? (
+                            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-400 dark:border-zinc-800">
+                                No quotes yet.{' '}
+                                <Link href="/customers" className="underline">
+                                    Add a customer first
+                                </Link>
+                            </p>
+                        ) : (
+                            <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
+                                {recent_quotes.map((quote) => (
+                                    <li key={quote.id} className="flex items-center justify-between py-3">
+                                        <span className="font-medium">{quote.title}</span>
+                                        <span className="text-xs text-zinc-500">
+                                            {quote.status} ·{' '}
+                                            {new Intl.NumberFormat('pt-BR', {
+                                                style: 'currency',
+                                                currency: 'BRL',
+                                            }).format(quote.total_cents / 100)}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
                 </section>
             </div>
         </AppLayout>

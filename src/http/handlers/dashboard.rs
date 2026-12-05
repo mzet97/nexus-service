@@ -63,9 +63,22 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
             .get().await?.iter().map(|q| q.total_cents).sum::<i64>(),
     });
 
+    let recent_orders = crate::models::WorkOrder::query()
+        .filter(crate::models::WorkOrder::organization_id.eq(org_id))
+        .order_by(crate::models::WorkOrder::id.desc())
+        .limit(5)
+        .get()
+        .await?;
+    let recent_quotes = crate::models::Quote::query()
+        .filter(crate::models::Quote::organization_id.eq(org_id))
+        .order_by(crate::models::Quote::id.desc())
+        .limit(5)
+        .get()
+        .await?;
+
     Ok(inertia::render(
         "Dashboard",
-        props! { "name" => &user.name, projects, checklist, metrics, "organization_id" => tenant.organization.id, "locale" => crate::http::handlers::profile::locale_for(&user).await },
+        props! { "name" => &user.name, projects, checklist, metrics, recent_orders, recent_quotes, "organization_id" => tenant.organization.id, "locale" => crate::http::handlers::profile::locale_for(&user).await },
     ))
 }
 

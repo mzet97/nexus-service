@@ -9,7 +9,6 @@ const nav = [
     { href: '/quotes', label: 'Quotes' },
     { href: '/work-orders', label: 'Work Orders' },
     { href: '/field', label: 'Field (PWA)' },
-    { href: '/projects', label: 'Projects' },
     { href: '/organizations', label: 'Organizations' },
     { href: '/billing', label: 'Billing & Usage' },
     { href: '/files', label: 'Files' },
