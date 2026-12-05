@@ -1,0 +1,26 @@
+{
+    "name": "Nexus Service — Operação em Campo",
+    "short_name": "Nexus Campo",
+    "description": "Aplicativo operacional para técnicos de campo: ordens de serviço, checklists e evidências.",
+    "start_url": "/field",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait-primary",
+    "background_color": "#0B0B1A",
+    "theme_color": "#0B0B1A",
+    "lang": "pt-BR",
+    "icons": [
+        {
+            "src": "/icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "/icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
+}

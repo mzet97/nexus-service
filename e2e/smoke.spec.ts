@@ -174,3 +174,64 @@ test('R2 commercial core journey: catalog -> pipeline lead -> multi-item quote e
     await page.getByRole('button', { name: 'Criar revisão 2' }).click();
     await expect(page.getByText(/Revisão 2/)).toBeVisible();
 });
+
+test('R3 field operations journey: versioned template -> work order -> scheduling dispatch -> field lifecycle -> PWA assets', async ({
+    page,
+    request,
+}) => {
+    const email = `e2e-r3-${Date.now()}@example.com`;
+    await page.goto(BASE + '/register');
+    await page.getByLabel('Name').fill('Operações R3');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+    await page.getByLabel('Confirm password').fill('correct-horse-battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('heading', { name: 'Painel operacional' })).toBeVisible();
+
+    // 1. Verify real PWA manifest, icons, and safe SW endpoints
+    const manifestRes = await request.get(BASE + '/manifest.webmanifest');
+    expect(manifestRes.status()).toBe(200);
+    const manifest = await manifestRes.json();
+    expect(manifest.start_url).toBe('/field');
+    expect((await request.get(BASE + '/icons/icon-192.png')).status()).toBe(200);
+    expect((await request.get(BASE + '/sw.js')).status()).toBe(200);
+
+    // 2. Create customer
+    await page.getByRole('link', { name: 'Clientes' }).first().click();
+    await page.getByLabel('Nome ou razão social').fill('Hospital Central R3');
+    await page.getByRole('button', { name: 'Cadastrar cliente' }).click();
+    await expect(page.getByText('Hospital Central R3')).toBeVisible();
+
+    // 3. Create versioned Service Template v1
+    await page.getByRole('link', { name: 'Templates de serviço' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Templates de serviço versionados' })).toBeVisible();
+    await page.getByLabel('Código').fill('CFTV-HOSP');
+    await page.getByLabel('Nome do procedimento').fill('Preventiva CFTV Hospitalar');
+    await page.getByLabel(/Itens do checklist/).fill('Checar NVR redundante\nLimpar domos');
+    await page.getByRole('button', { name: 'Publicar template v1' }).click();
+    await expect(page.getByText('CFTV-HOSP v1')).toBeVisible();
+
+    // 4. Create Work Order from versioned template
+    await page.getByRole('link', { name: 'Ordens de serviço' }).first().click();
+    await page.getByLabel('Título do atendimento').fill('Revisão NVR Ala Sul');
+    await page
+        .getByLabel('Ou template versionado da empresa')
+        .selectOption({ label: 'CFTV-HOSP v1 — Preventiva CFTV Hospitalar' });
+    await page.getByRole('button', { name: 'Criar ordem de serviço' }).click();
+    await expect(page.getByText('Revisão NVR Ala Sul')).toBeVisible();
+    await expect(page.getByText('Checar NVR redundante')).toBeVisible();
+
+    // 5. Dispatch on Scheduling board
+    await page.getByRole('link', { name: 'Agenda e despacho' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Agenda e despacho' })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirmar despacho' }).click();
+    await expect(page.getByText('Atribuída')).toBeVisible();
+
+    // 6. Field mobile lifecycle (en_route -> on_site)
+    await page.goto(BASE + '/field');
+    const card = page.locator('article', { hasText: 'Revisão NVR Ala Sul' });
+    await card.getByRole('button', { name: 'Em deslocamento' }).click();
+    await expect(card.getByText('Em deslocamento')).toBeVisible();
+    await card.getByRole('button', { name: 'Cheguei ao local' }).click();
+    await expect(card.getByText('No local')).toBeVisible();
+});

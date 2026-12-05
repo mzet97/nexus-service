@@ -52,7 +52,7 @@ pub use membership::{OrganizationMembership, OrganizationMembershipFactory};
 #[cfg(feature = "pro")]
 pub use nexus::{
     CatalogItem, CustomerContact, PortalSession, PortalToken, Quote, QuoteItem, SalesOpportunity, ServiceLocation,
-    WorkOrder, WorkOrderChecklistItem,
+    ServiceTemplate, WorkOrder, WorkOrderChecklistItem, WorkOrderEvidence,
 };
 #[cfg(feature = "pro")]
 pub use notification_preference::NotificationPreference;

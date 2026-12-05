@@ -5,13 +5,19 @@ use laravel::prelude::*;
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
     admin, ai, api_keys, billing, catalog, customers, files, invitations, notifications, organizations, pipeline,
-    portal, quotes, search, webhooks, work_orders, workflows,
+    portal, quotes, scheduling, search, service_templates, webhooks, work_orders, workflows,
 };
-use crate::http::handlers::{auth, dashboard, health, passwords, profile, projects, showcase, verification, welcome};
+use crate::http::handlers::{
+    auth, dashboard, health, passwords, profile, projects, pwa, showcase, verification, welcome,
+};
 
 /// Routes.
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
+    route.get("/manifest.webmanifest", pwa::manifest);
+    route.get("/sw.js", pwa::service_worker);
+    route.get("/icons/icon-192.png", pwa::icon_192);
+    route.get("/icons/icon-512.png", pwa::icon_512);
     route.get("/features", showcase::features_page);
     #[cfg(feature = "pro")]
     {
@@ -112,9 +118,26 @@ pub fn routes(route: &mut Router) {
         route.post("/quotes/{quote}/revise", quotes::revise);
         route.post("/quotes/{quote}/transition", quotes::transition);
         route.post("/quotes/{quote}/convert", quotes::convert);
+        route.get("/scheduling", scheduling::index);
+        route.post("/scheduling/work-orders/{work_order}/dispatch", scheduling::dispatch);
+        route.get("/service-templates", service_templates::index);
+        route.post("/service-templates", service_templates::store);
+        route.post(
+            "/service-templates/{service_template}/version",
+            service_templates::new_version,
+        );
+        route.post(
+            "/service-templates/{service_template}/toggle",
+            service_templates::toggle,
+        );
         route.get("/work-orders", work_orders::index);
         route.post("/work-orders", work_orders::store);
         route.post("/work-orders/{work_order}/transition", work_orders::transition);
+        route.post("/work-orders/{work_order}/evidences", work_orders::upload_evidence);
+        route.get(
+            "/work-orders/{work_order}/evidences/{work_order_evidence}",
+            work_orders::download_evidence,
+        );
         route.post(
             "/checklist/{work_order_checklist_item}/toggle",
             work_orders::toggle_item,

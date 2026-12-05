@@ -1,6 +1,7 @@
-//! Nexus models (M1 + R0 + R2): contacts, locations, catalog, pipeline
-//! opportunities, multi-item revisionable quotes, work orders, hardened
-//! portal magic links, and isolated portal sessions.
+//! Nexus models (M1 + R0 + R2 + R3): contacts, locations, catalog, pipeline
+//! opportunities, multi-item revisionable quotes, versioned service templates,
+//! work orders, private work-order evidences, hardened portal magic links,
+//! and isolated portal sessions.
 
 use laravel::model::{BelongsTo, model};
 use laravel::time::Timestamp;
@@ -271,8 +272,40 @@ pub struct QuoteItem {
     pub quote: BelongsTo<Quote>,
 }
 
+/// A versioned operational service template with a checklist snapshot (SPEC-008 / R3).
+#[model]
+pub struct ServiceTemplate {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Stable code within the organization (e.g. `CFTV-INST`).
+    pub code: String,
+    /// Human-readable service template name.
+    pub name: String,
+    /// Monotonic version per `(organization_id, code)` (`1`, `2`, ...).
+    #[default]
+    pub version: i32,
+    /// Estimated execution duration in minutes (>= 5).
+    #[default]
+    pub estimated_minutes: i32,
+    /// JSON array of `{"label": string, "required": bool}` checklist items.
+    pub checklist_json: String,
+    /// Whether this version is active for creating new work orders.
+    #[default]
+    pub active: bool,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Organization.
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
 /// A unit of field work with an explicit state machine, optimistic version,
-/// UTC+IANA scheduling fields, and checklist gating.
+/// UTC+IANA scheduling fields, priority, and checklist gating.
 #[model]
 pub struct WorkOrder {
     /// Unique identifier.
@@ -285,6 +318,13 @@ pub struct WorkOrder {
     pub service_location_id: Option<i64>,
     /// Originating quote, when converted from one (unique when present).
     pub quote_id: Option<i64>,
+    /// Sequential work-order number per organization (e.g. `OS-0001`).
+    pub order_number: Option<String>,
+    /// Operational priority (`low` | `normal` | `high` | `urgent`).
+    #[default]
+    pub priority: String,
+    /// Optional source service template version used to seed the checklist.
+    pub service_template_id: Option<i64>,
     /// Title.
     pub title: String,
     /// draft | scheduled | assigned | en_route | on_site | in_progress | paused | awaiting_parts | awaiting_approval | completed | canceled.
@@ -302,10 +342,14 @@ pub struct WorkOrder {
     /// IANA timezone identifier (e.g. `America/Sao_Paulo`).
     #[default]
     pub timezone: String,
+    /// Audited reason recorded when a scheduling conflict was explicitly overridden.
+    pub conflict_override_reason: Option<String>,
     /// Assigned technician (user id).
     pub assigned_user_id: Option<i64>,
     /// Technical report written during execution or at completion.
     pub report: Option<String>,
+    /// Timestamp when execution first entered `in_progress`.
+    pub started_at: Option<Timestamp>,
     /// Timestamp when the order reached `completed`.
     pub completed_at: Option<Timestamp>,
     /// When the record was created.
@@ -319,6 +363,42 @@ pub struct WorkOrder {
     /// Assigned user.
     #[belongs_to]
     pub assigned_user: BelongsTo<Option<User>>,
+}
+
+/// Private operational evidence (photo, document, or signature) attached to a work order.
+#[model]
+pub struct WorkOrderEvidence {
+    /// Unique identifier.
+    pub id: i64,
+    /// Organization (tenant) this record belongs to.
+    pub organization_id: i64,
+    /// Parent work order.
+    pub work_order_id: i64,
+    /// Staff member who uploaded the evidence.
+    pub uploaded_by_user_id: Option<i64>,
+    /// photo | document | signature.
+    #[default]
+    pub kind: String,
+    /// Optional caption describing the evidence.
+    pub caption: Option<String>,
+    /// Original sanitized filename.
+    pub filename: String,
+    /// Validated MIME type (`image/jpeg`, `image/png`, `image/webp`, `application/pdf`).
+    pub mime_type: String,
+    /// File size in bytes.
+    #[default]
+    pub size_bytes: i64,
+    /// Server-generated key on the private `laravel::storage` disk.
+    #[serde(skip)]
+    pub storage_key: String,
+    /// When the record was created.
+    pub created_at: Timestamp,
+    /// When the record was last updated.
+    pub updated_at: Timestamp,
+
+    /// Parent work order.
+    #[belongs_to]
+    pub work_order: BelongsTo<WorkOrder>,
 }
 
 /// A checklist line that gates work-order completion when required.

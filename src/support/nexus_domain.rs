@@ -1,5 +1,10 @@
 //! Nexus domain value objects, typed state machines, CPF/CNPJ validation,
-//! safe multi-item money math, and CSV sanitization (SPEC-004, SPEC-005, SPEC-035).
+//! safe multi-item money math, scheduling conflict math, template checklists,
+//! evidence upload validation, and CSV sanitization (SPEC-004, SPEC-005,
+//! SPEC-008, SPEC-009, SPEC-035).
+
+use laravel::time::{Timestamp, civil};
+use serde::{Deserialize, Serialize};
 
 /// Typed quote lifecycle state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,12 +212,16 @@ impl WorkOrderStatus {
             (Draft, Scheduled)
                 | (Draft, Canceled)
                 | (Scheduled, Assigned)
+                | (Scheduled, EnRoute)
+                | (Scheduled, OnSite)
                 | (Scheduled, InProgress)
                 | (Scheduled, Canceled)
                 | (Assigned, EnRoute)
+                | (Assigned, OnSite)
                 | (Assigned, InProgress)
                 | (Assigned, Canceled)
                 | (EnRoute, OnSite)
+                | (EnRoute, InProgress)
                 | (EnRoute, Canceled)
                 | (OnSite, InProgress)
                 | (OnSite, Paused)
@@ -471,6 +480,174 @@ pub fn csv_safe_cell(raw: &str) -> String {
     }
 }
 
+/// Typed operational priority for field work orders (SPEC-008 / R3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkOrderPriority {
+    /// Low priority / routine maintenance.
+    Low,
+    /// Standard operational priority.
+    Normal,
+    /// High priority / SLA window.
+    High,
+    /// Urgent dispatch.
+    Urgent,
+}
+
+impl WorkOrderPriority {
+    /// Parses a persisted or submitted priority slug.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "low" => Some(Self::Low),
+            "normal" => Some(Self::Normal),
+            "high" => Some(Self::High),
+            "urgent" => Some(Self::Urgent),
+            _ => None,
+        }
+    }
+
+    /// Canonical persisted slug.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Normal => "normal",
+            Self::High => "high",
+            Self::Urgent => "urgent",
+        }
+    }
+}
+
+/// One checklist definition entry stored inside a `ServiceTemplate`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TemplateChecklistItem {
+    /// Human-readable checklist instruction.
+    pub label: String,
+    /// Whether this item blocks work-order completion until checked.
+    pub required: bool,
+}
+
+/// Parses and validates a JSON checklist array for a `ServiceTemplate`.
+/// Rejects empty checklists, blank labels, or excessively large lists (> 50 items).
+pub fn parse_template_checklist(raw_json: &str) -> Result<Vec<TemplateChecklistItem>, &'static str> {
+    let parsed: Vec<TemplateChecklistItem> =
+        serde_json::from_str(raw_json).map_err(|_| "Checklist JSON is invalid.")?;
+    normalize_template_checklist(parsed)
+}
+
+/// Parses newline-separated checklist lines (prefix `!` or default required, prefix `?` optional).
+pub fn parse_template_checklist_lines(raw_lines: &str) -> Result<Vec<TemplateChecklistItem>, &'static str> {
+    let items: Vec<TemplateChecklistItem> = raw_lines
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|line| {
+            if let Some(rest) = line.strip_prefix('?') {
+                TemplateChecklistItem {
+                    label: rest.trim().to_string(),
+                    required: false,
+                }
+            } else {
+                TemplateChecklistItem {
+                    label: line.strip_prefix('!').unwrap_or(line).trim().to_string(),
+                    required: true,
+                }
+            }
+        })
+        .collect();
+    normalize_template_checklist(items)
+}
+
+fn normalize_template_checklist(items: Vec<TemplateChecklistItem>) -> Result<Vec<TemplateChecklistItem>, &'static str> {
+    if items.is_empty() {
+        return Err("Service template must include at least one checklist item.");
+    }
+    if items.len() > 50 {
+        return Err("Service template cannot exceed 50 checklist items.");
+    }
+    let mut cleaned = Vec::with_capacity(items.len());
+    for item in items {
+        let label = item.label.trim().to_string();
+        if label.is_empty() || label.len() > 240 {
+            return Err("Each checklist item label must be between 1 and 240 characters.");
+        }
+        cleaned.push(TemplateChecklistItem {
+            label,
+            required: item.required,
+        });
+    }
+    Ok(cleaned)
+}
+
+/// Validates an IANA timezone identifier using Jiff's bundled timezone database.
+pub fn validate_iana_timezone(tz: &str) -> Result<(), &'static str> {
+    let trimmed = tz.trim();
+    if trimmed.is_empty() {
+        return Err("Timezone cannot be empty.");
+    }
+    // Validate against Jiff's bundled IANA TZ database.
+    laravel::now()
+        .in_tz(trimmed)
+        .map(|_| ())
+        .map_err(|_| "Invalid IANA timezone identifier.")
+}
+
+/// Parses either a UTC/offset ISO-8601 timestamp (e.g. `2026-12-10T09:00:00Z`)
+/// or a local HTML `datetime-local` string (e.g. `2026-12-10T09:00`) interpreted
+/// in the validated `tz` IANA timezone, returning a UTC `Timestamp`.
+pub fn parse_schedule_timestamp(raw: &str, tz: &str) -> Result<Timestamp, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Scheduled timestamp is required.");
+    }
+    if let Ok(ts) = trimmed.parse::<Timestamp>() {
+        return Ok(ts);
+    }
+    if let Ok(civil_dt) = trimmed.parse::<civil::DateTime>() {
+        return civil_dt
+            .in_tz(tz)
+            .map(|zoned| zoned.timestamp())
+            .map_err(|_| "Could not interpret local datetime in the given timezone.");
+    }
+    Err("Invalid datetime format; use ISO-8601 UTC (YYYY-MM-DDTHH:MM:SSZ) or local YYYY-MM-DDTHH:MM.")
+}
+
+/// Returns `true` when two half-open scheduling windows `[start_a, end_a)` and
+/// `[start_b, end_b)` overlap. Adjacent slots (`end_a == start_b`) do NOT conflict.
+pub fn intervals_overlap(start_a: Timestamp, end_a: Timestamp, start_b: Timestamp, end_b: Timestamp) -> bool {
+    start_a < end_b && end_a > start_b
+}
+
+/// Maximum size for a single work-order evidence upload (5 MiB).
+pub const MAX_EVIDENCE_BYTES: usize = 5 * 1024 * 1024;
+
+/// Validates filename safety, MIME allowlist, and byte size for private
+/// work-order evidences (`SEC-008-01`). Returns canonical MIME string.
+pub fn validate_evidence_upload(
+    filename: &str,
+    mime_type: &str,
+    size_bytes: usize,
+) -> Result<&'static str, &'static str> {
+    let name = filename.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err("Evidence filename must be between 1 and 200 characters.");
+    }
+    if name.contains('/') || name.contains('\\') || name.contains("..") || name.contains('\0') {
+        return Err("Invalid evidence filename.");
+    }
+    if size_bytes == 0 {
+        return Err("Evidence file cannot be empty.");
+    }
+    if size_bytes > MAX_EVIDENCE_BYTES {
+        return Err("Evidence file exceeds the 5 MiB limit.");
+    }
+    match mime_type.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => Ok("image/jpeg"),
+        "image/png" => Ok("image/png"),
+        "image/webp" => Ok("image/webp"),
+        "application/pdf" => Ok("application/pdf"),
+        _ => Err("Unsupported evidence MIME type; allowed: JPEG, PNG, WEBP, PDF."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,7 +717,33 @@ mod tests {
     #[test]
     fn scheduled_work_order_cannot_jump_directly_to_completed() {
         assert!(!WorkOrderStatus::Scheduled.can_transition_to(WorkOrderStatus::Completed));
+        assert!(WorkOrderStatus::Scheduled.can_transition_to(WorkOrderStatus::EnRoute));
         assert!(WorkOrderStatus::InProgress.can_transition_to(WorkOrderStatus::Completed));
         assert!(WorkOrderStatus::Completed.can_reopen_to(WorkOrderStatus::InProgress));
+    }
+
+    #[test]
+    fn scheduling_overlap_uses_half_open_intervals() {
+        let t09: Timestamp = "2026-12-10T09:00:00Z".parse().unwrap();
+        let t10: Timestamp = "2026-12-10T10:00:00Z".parse().unwrap();
+        let t11: Timestamp = "2026-12-10T11:00:00Z".parse().unwrap();
+        let t12: Timestamp = "2026-12-10T12:00:00Z".parse().unwrap();
+
+        assert!(intervals_overlap(t09, t11, t10, t12));
+        assert!(intervals_overlap(t10, t12, t09, t11));
+        assert!(!intervals_overlap(t09, t11, t11, t12));
+        assert!(!intervals_overlap(t11, t12, t09, t11));
+    }
+
+    #[test]
+    fn validates_evidence_filename_mime_and_size() {
+        assert_eq!(
+            validate_evidence_upload("foto-1.png", "image/png", 1024),
+            Ok("image/png")
+        );
+        assert!(validate_evidence_upload("../evil.png", "image/png", 1024).is_err());
+        assert!(validate_evidence_upload("evil.html", "text/html", 1024).is_err());
+        assert!(validate_evidence_upload("empty.jpg", "image/jpeg", 0).is_err());
+        assert!(validate_evidence_upload("huge.pdf", "application/pdf", MAX_EVIDENCE_BYTES + 1).is_err());
     }
 }

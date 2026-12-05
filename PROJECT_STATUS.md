@@ -1,20 +1,20 @@
 # Nexus Service — Project Status
 
 - **Programa ativo:** Nexus Service V2 — Brownfield SDD Recovery (`refactor/nexus-v2-recovery`)
-- **Milestone atual:** **R0 VERIFIED** · **R1 VERIFIED** · **R2 (Commercial Core) VERIFIED** · Próximo: **R3 (Field Operations)**
+- **Milestone atual:** **R0 VERIFIED** · **R1 VERIFIED** · **R2 VERIFIED** · **R3 (Field Operations) VERIFIED** · Próximo: **R4 (Recurring Operations)**
 - **Fundação:** Laravel Rust SaaS Kit (upstream sincronizado `f7b41fa`, 2026-12-04), `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
 - **Repositório:** `mzet97/nexus-service` (local: `Nexus Service/`)
 - **Deploy público anterior:** `https://nexus-service-owd2wt6pnq-uc.a.run.app` (pendente de rotação de segredos dedicados `nexus-service-*` e aprovação explícita do proprietário antes de novo deploy)
 
-## Evidências Verificadas (2026-12-04)
+## Evidências Verificadas (2026-12-05)
 
 ### Separação Honesta da Cobertura de Testes
 - **Foundation tests (herdados do Kit):** 97 passando (Pro) / 22 passando (Community)
-- **Nexus domain, security & concurrency tests:** 23 testes dedicados (`tests/commercial_core.rs`, `tests/portal_security.rs`, `tests/field_authorization.rs`, `tests/concurrency_integrity.rs`, `tests/quotes_work_orders.rs`, `tests/customers.rs`, + unitários de `authorization`, `nexus_domain`, `pdf`, `webhooks` IPv6)
-- **Total Rust:** **120 passed** (Pro, 41 suites) + **22 passed** (Community, 41 suites), `cargo clippy --all-targets -- -D warnings` limpo, 100% rustdoc em ambas edições
+- **Nexus domain, security, concurrency & field tests:** 29 testes dedicados (`tests/field_operations.rs`, `tests/commercial_core.rs`, `tests/portal_security.rs`, `tests/field_authorization.rs`, `tests/concurrency_integrity.rs`, `tests/quotes_work_orders.rs`, `tests/customers.rs`, + unitários de `authorization`, `nexus_domain`, `pdf`, `webhooks` IPv6)
+- **Total Rust:** **126 passed** (Pro, 42 suites) + **22 passed** (Community, 42 suites), `cargo clippy --all-targets -- -D warnings` limpo, 100% rustdoc em ambas edições (`136 files documented`)
 - **Frontend:** `tsc --noEmit` limpo, `vp check` (0 errors, 0 warnings), `vp build` limpo
-- **E2E Playwright:** **4/4 jornadas reais passando** (landing B2B PT-BR, fluxo completo R0/R1, isolamento de navegação + `/admin` 404, e jornada R2 Catálogo → Pipeline → Editor multi-item → PDF → Revisão 2)
-- **Validação Visual:** 5 viewports R1 + telas R2 (`Catalog`, `Pipeline`, `QuoteEditor`, `Customers`), zero overflow horizontal, screenshots em `docs/screenshots/`
+- **E2E Playwright:** **5/5 jornadas reais passando** (landing B2B PT-BR, fluxo completo R0/R1, isolamento de navegação + `/admin` 404, jornada R2 Catálogo → Pipeline → Editor multi-item → PDF → Revisão 2, e jornada R3 Template versionado → OS → Agenda & Despacho → Ciclo móvel em campo → PWA manifest/SW/ícones)
+- **Validação Visual:** 5 viewports R1 + telas R2 + telas R3 (`Scheduling`, `ServiceTemplates`, `WorkOrders`, mobile `Field/Index` 390×844), zero overflow horizontal e zero erros de console, screenshots em `docs/screenshots/`
 
 ### Entregas R0 (`VERIFIED`)
 - `FIND-001`: Portal com CSPRNG `laravel::str::random(48)`, `POST` transacional, flash de leitura única sem query string, magic link de uso único (15 min) trocado por `PortalSession` (`HttpOnly` cookie), `Throttle` + `Referrer-Policy: no-referrer`.
@@ -36,10 +36,15 @@
 - **Pipeline Comercial (`SPEC-005`):** Kanban de 6 etapas (`/pipeline`), motivo obrigatório de perda, métricas honestas (valor estimado aberto e taxa de conversão), conversão atômica Lead → Cliente e Oportunidade → Orçamento rascunho sob `FOR UPDATE`.
 - **Orçamentos Multi-Item, Revisões Imutáveis & PDF Real em Rust (`FIND-007`, `FIND-015`):** numeração sequencial `ORC-0001`, editor multi-item (`/quotes/{id}`) com seleção do catálogo, descontos por item/global com aritmética checked, imutabilidade pós-envio (`422`), revisão versionada (`POST /quotes/{id}/revise`), e geração pura em Rust de PDF 1.4 (`GET /quotes/{id}/pdf`, `GET /portal/quotes/{id}/pdf` sem custos internos/rascunhos, e `GET /work-orders/{id}/pdf`).
 
-## Próximo Marco (R3 — Field Operations)
-- Agenda & Despacho (diário/semanal/mensal, detecção de conflitos, UTC+IANA completo — `FIND-014`).
-- Templates de serviço versionados e evidências em storage persistente (S3/GCS).
-- Infraestrutura PWA real (`manifest.webmanifest`, Service Worker, ícones — `FIND-008`).
+### Entregas R3 (`VERIFIED`)
+- **Agenda & Despacho com Conflitos (`SPEC-009`, `FIND-014`):** quadro diário/semanal por técnico (`/scheduling`), fila de OS sem agendamento, janelas UTC (`scheduled_start_at`/`scheduled_end_at`) + validação IANA Jiff, detecção transacional sob `FOR UPDATE` retornando `409 Conflict` para intervalos sobrepostos `[start, end)`, permissão de slots adjacentes e override auditado (`conflict_override_reason` + `AuditLog` exigindo `SchedulingReschedule`).
+- **Templates Versionados & Evidências Privadas (`SPEC-008`):** migration *forward-only* `000027` (`service_templates`, `work_order_evidences`, `work_orders.{order_number,priority,service_template_id,conflict_override_reason,started_at}`); numeração sequencial `OS-0001`; publicação de `v2` sem mutação retroativa de OS existentes; upload/download privado em `laravel::storage` com allowlist MIME (`JPEG`/`PNG`/`WEBP`/`PDF`), limite 5 MiB, bloqueio de path traversal, `Cache-Control: private, no-store`, RBAC de técnico (`403`) e isolamento cross-tenant (`404`); ciclo móvel completo (`en_route → on_site → in_progress → paused → completed`).
+- **PWA Instalável Seguro (`SPEC-017`, `FIND-008`):** `public/manifest.webmanifest` (`application/manifest+json`, `start_url: /field`), ícones PNG reais `192×192` e `512×512`, Service Worker `/sw.js` com `Cache-Control: no-cache` cacheando exclusivamente assets estáticos públicos (jamais HTML/Inertia/API/evidências), registro em `app.tsx` e CSP atualizada (`worker-src 'self'; manifest-src 'self'`).
+
+## Próximo Marco (R4 — Recurring Operations)
+- Equipamentos/Ativos instalados por cliente/local + etiqueta QR com acesso autorizado (`SPEC-010`).
+- Contratos recorrentes, SLA e geração de preventiva (`SPEC-011`, `SPEC-013`).
+- Service Desk / chamados integrados com abertura de OS (`SPEC-012`).
 
 ## Limitações Honestas / Pendentes
 - Consulte `docs/known-limitations.md` e `docs/audit/recovery-matrix.md`.

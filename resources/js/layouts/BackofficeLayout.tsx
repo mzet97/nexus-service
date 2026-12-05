@@ -2,6 +2,7 @@ import { Form, Link, usePage } from '@inertiajs/react';
 import {
     Bell,
     Building2,
+    CalendarClock,
     ChevronDown,
     ClipboardList,
     CreditCard,
@@ -10,6 +11,7 @@ import {
     KanbanSquare,
     KeyRound,
     LayoutDashboard,
+    ListChecks,
     LogOut,
     Package,
     Smartphone,
@@ -44,7 +46,9 @@ const BUSINESS_GROUPS: NavGroup[] = [
     {
         title: 'Operações',
         items: [
+            { href: '/scheduling', label: 'Agenda e despacho', icon: <CalendarClock className="h-4 w-4" /> },
             { href: '/work-orders', label: 'Ordens de serviço', icon: <ClipboardList className="h-4 w-4" /> },
+            { href: '/service-templates', label: 'Templates de serviço', icon: <ListChecks className="h-4 w-4" /> },
             { href: '/field', label: 'Operação em campo', icon: <Smartphone className="h-4 w-4" /> },
             { href: '/workflows', label: 'Automações', icon: <Workflow className="h-4 w-4" /> },
         ],
@@ -192,6 +196,7 @@ export default function BackofficeLayout({ children }: { children: ReactNode }) 
                         { href: '/pipeline', label: 'Pipeline' },
                         { href: '/catalog', label: 'Catálogo' },
                         { href: '/quotes', label: 'Orçamentos' },
+                        { href: '/scheduling', label: 'Agenda' },
                         { href: '/work-orders', label: 'OS' },
                         { href: '/field', label: 'Campo' },
                         { href: '/organizations', label: 'Equipe' },

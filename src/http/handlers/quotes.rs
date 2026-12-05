@@ -952,11 +952,13 @@ pub async fn convert(user: Authenticated<User>, session: Session, quote: Quote) 
             laravel::abort!(422, "Only approved quotes can be converted.");
         }
 
+        let order_number = crate::http::handlers::work_orders::next_order_number(org_id).await?;
         let work_order = create!(WorkOrder {
             organization_id: org_id,
             customer_id: locked.customer_id,
             service_location_id: locked.service_location_id,
             quote_id: Some(quote_id),
+            order_number: Some(order_number),
             title: locked.title.clone(),
             status: "scheduled",
         })

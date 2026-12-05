@@ -26,21 +26,21 @@ const VERIFIED_CAPABILITIES = [
     },
     {
         icon: FileSpreadsheet,
-        title: 'Orçamentos com conversão sem duplicidade',
+        title: 'Pipeline Kanban, catálogo e orçamentos em PDF',
         description:
-            'Calcule propostas em reais no servidor e converta orçamentos aprovados em ordens de serviço com garantia transacional única.',
+            'Gerencie oportunidades, catálogo de produtos e serviços, propostas multi-item com revisões imutáveis e geração real de PDF.',
     },
     {
         icon: ClipboardCheck,
-        title: 'Ordens de serviço com checklist obrigatório',
+        title: 'Agenda de despacho e OS com checklists versionados',
         description:
-            'Templates prontos para CFTV, manutenção preventiva e redes. A OS não encerra enquanto houver item obrigatório pendente.',
+            'Agende técnicos com detecção transacional de conflitos, templates versionados e evidências privadas protegidas por empresa.',
     },
     {
         icon: Smartphone,
-        title: 'Visão móvel dedicada para técnicos em campo',
+        title: 'PWA instalável para técnicos em campo',
         description:
-            'Interface clara e legível sob o sol. Cada técnico visualiza apenas as ordens atribuídas a ele e preenche o checklist no celular.',
+            'Interface clara e legível sob o sol com deslocamento, chegada, checklist obrigatório e anexo de fotos direto do celular.',
     },
     {
         icon: ShieldCheck,
@@ -77,9 +77,9 @@ const PLANS = [
         highlight: false,
         features: [
             'Até 15 usuários · Tudo do Starter',
-            'Orçamentos multi-item com PDF versionado (R2)',
-            'Agenda de despacho e equipamentos com QR (R3–R4)',
-            'Contratos recorrentes e manutenção preventiva (R4)',
+            'Pipeline Kanban, catálogo e orçamentos multi-item em PDF',
+            'Agenda de despacho com conflitos, templates versionados e PWA',
+            'Contratos recorrentes e equipamentos com QR (R4)',
             'Estoque operacional e cobranças Pix/Boleto (R5)',
         ],
     },

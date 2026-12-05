@@ -8,20 +8,37 @@
 
 use std::collections::HashMap;
 
+use base64::Engine;
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::storage;
 use serde_json::json;
 
 use crate::actions::audit;
 use crate::http::handlers::quotes::{active_tenant, active_write_tenant, tenant_customer};
-use crate::models::{Customer, OrganizationMembership, User, WorkOrder, WorkOrderChecklistItem};
+use crate::models::{
+    Customer, OrganizationMembership, ServiceTemplate, User, WorkOrder, WorkOrderChecklistItem, WorkOrderEvidence,
+};
 use crate::support::authorization::Permission;
-use crate::support::nexus_domain::WorkOrderStatus;
+use crate::support::nexus_domain::{
+    TemplateChecklistItem, WorkOrderPriority, WorkOrderStatus, parse_template_checklist, validate_evidence_upload,
+    validate_iana_timezone,
+};
 use crate::support::pdf::{WorkOrderPdfCheck, WorkOrderPdfDocument, render_work_order_pdf};
 use crate::support::tenancy::TenantContext;
+
+/// Allocates the next sequential work-order number (`OS-0001`, `OS-0002`, ...)
+/// for an organization. Call inside a transaction.
+pub async fn next_order_number(org_id: i64) -> laravel::Result<String> {
+    let count = WorkOrder::query()
+        .filter(WorkOrder::organization_id.eq(org_id))
+        .count()
+        .await?;
+    Ok(format!("OS-{:04}", count + 1))
+}
 
 /// Checklist templates by service type (SPEC-008 initial set).
 pub fn checklist_template(kind: &str) -> Vec<&'static str> {
@@ -60,6 +77,10 @@ pub struct NewWorkOrder {
     pub title: String,
     /// Template kind: cctv_install | cctv_maintenance | network_install | generic.
     pub template: Option<String>,
+    /// Optional tenant versioned `ServiceTemplate` id (overrides built-in `template`).
+    pub service_template_id: Option<i64>,
+    /// Operational priority (`low` | `normal` | `high` | `urgent`).
+    pub priority: Option<String>,
     /// Scheduled date (YYYY-MM-DD).
     pub scheduled_for: Option<String>,
     /// Optional assigned technician user id (must belong to the active organization).
@@ -85,12 +106,20 @@ pub async fn index(user: Authenticated<User>, session: Session) -> laravel::Resu
         .limit(200)
         .get()
         .await?;
+    let service_templates = ServiceTemplate::query()
+        .filter(ServiceTemplate::organization_id.eq(tenant.organization.id) & ServiceTemplate::active.eq(true))
+        .order_by(ServiceTemplate::code.asc())
+        .order_by(ServiceTemplate::version.desc())
+        .limit(100)
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "FieldService/WorkOrders",
         props! {
             orders,
             customers,
+            service_templates,
             can_reopen => tenant.can_permission(Permission::FieldOrdersReopen),
             organization => &tenant.organization,
             "locale" => crate::http::handlers::profile::locale_for(&user).await
@@ -153,9 +182,17 @@ async fn work_orders_json(tenant: &TenantContext, assigned_user_id: Option<i64>)
     let all_items = WorkOrderChecklistItem::query()
         .filter(
             WorkOrderChecklistItem::organization_id.eq(tenant.organization.id)
-                & WorkOrderChecklistItem::work_order_id.is_in(order_ids),
+                & WorkOrderChecklistItem::work_order_id.is_in(order_ids.clone()),
         )
         .order_by(WorkOrderChecklistItem::id.asc())
+        .get()
+        .await?;
+    let all_evidences = WorkOrderEvidence::query()
+        .filter(
+            WorkOrderEvidence::organization_id.eq(tenant.organization.id)
+                & WorkOrderEvidence::work_order_id.is_in(order_ids),
+        )
+        .order_by(WorkOrderEvidence::id.desc())
         .get()
         .await?;
 
@@ -170,20 +207,46 @@ async fn work_orders_json(tenant: &TenantContext, assigned_user_id: Option<i64>)
         }));
     }
 
+    let mut evidences_by_order: HashMap<i64, Vec<serde_json::Value>> = HashMap::new();
+    for ev in all_evidences {
+        evidences_by_order.entry(ev.work_order_id).or_default().push(json!({
+            "id": ev.id,
+            "kind": ev.kind,
+            "caption": ev.caption,
+            "filename": ev.filename,
+            "mime_type": ev.mime_type,
+            "size_bytes": ev.size_bytes,
+            "download_url": format!("/work-orders/{}/evidences/{}", ev.work_order_id, ev.id),
+        }));
+    }
+
     let out = orders
         .iter()
         .map(|order| {
+            let local_window = match (order.scheduled_start_at, order.scheduled_end_at) {
+                (Some(s), Some(e)) => match (s.in_tz(&order.timezone), e.in_tz(&order.timezone)) {
+                    (Ok(zs), Ok(ze)) => Some(format!("{} – {}", zs.format("%d/%m %H:%M"), ze.format("%H:%M"))),
+                    _ => None,
+                },
+                _ => None,
+            };
             json!({
                 "id": order.id,
+                "order_number": order.order_number.clone().unwrap_or_else(|| format!("OS-{:04}", order.id)),
+                "priority": order.priority,
+                "service_template_id": order.service_template_id,
                 "customer_id": order.customer_id,
                 "assigned_user_id": order.assigned_user_id,
                 "title": order.title,
                 "status": order.status,
                 "version": order.version,
                 "scheduled_for": order.scheduled_for,
+                "scheduled_window": local_window,
                 "timezone": order.timezone,
+                "conflict_override_reason": order.conflict_override_reason,
                 "report": order.report,
                 "checklist": items_by_order.remove(&order.id).unwrap_or_default(),
+                "evidences": evidences_by_order.remove(&order.id).unwrap_or_default(),
             })
         })
         .collect();
@@ -227,17 +290,55 @@ pub async fn store(
     let user_id = user.id;
     let title = input.title.clone();
     let scheduled_for = input.scheduled_for.clone();
+    let priority = match input.priority.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => match WorkOrderPriority::parse(raw) {
+            Some(p) => p.as_str().to_string(),
+            None => laravel::abort!(422, "Invalid work order priority."),
+        },
+        None => WorkOrderPriority::Normal.as_str().to_string(),
+    };
     let timezone = input
         .timezone
         .clone()
         .filter(|tz| !tz.trim().is_empty())
         .unwrap_or_else(|| "America/Sao_Paulo".to_string());
-    let labels = checklist_template(input.template.as_deref().unwrap_or("generic"));
+    if let Err(msg) = validate_iana_timezone(&timezone) {
+        laravel::abort!(422, "{msg}");
+    }
 
-    db::transaction(async |_| {
+    let (service_template_id, template_items): (Option<i64>, Vec<TemplateChecklistItem>) = if let Some(tpl_id) =
+        input.service_template_id
+    {
+        let Some(tpl) =
+            ServiceTemplate::first_where(ServiceTemplate::id.eq(tpl_id) & ServiceTemplate::organization_id.eq(org_id))
+                .await?
+        else {
+            laravel::abort!(404);
+        };
+        let parsed = match parse_template_checklist(&tpl.checklist_json) {
+            Ok(items) => items,
+            Err(msg) => laravel::abort!(422, "{msg}"),
+        };
+        (Some(tpl.id), parsed)
+    } else {
+        let defaults = checklist_template(input.template.as_deref().unwrap_or("generic"))
+            .into_iter()
+            .map(|label| TemplateChecklistItem {
+                label: label.to_string(),
+                required: true,
+            })
+            .collect();
+        (None, defaults)
+    };
+
+    db::transaction_with_attempts(3, async |_| {
+        let order_number = next_order_number(org_id).await?;
         let order = create!(WorkOrder {
             organization_id: org_id,
             customer_id: customer_id,
+            order_number: Some(order_number),
+            priority: priority.clone(),
+            service_template_id: service_template_id,
             title: title.clone(),
             status: WorkOrderStatus::Scheduled.as_str(),
             scheduled_for: scheduled_for.clone(),
@@ -246,12 +347,12 @@ pub async fn store(
         })
         .await?;
 
-        for label in &labels {
+        for item in &template_items {
             create!(WorkOrderChecklistItem {
                 organization_id: org_id,
                 work_order_id: order.id,
-                label: *label,
-                required: true,
+                label: item.label.clone(),
+                required: item.required,
                 done: false,
             })
             .await?;
@@ -357,6 +458,11 @@ pub async fn transition(
 
         // Preserve any previously saved report when `form.report` is omitted (`FIND-020`).
         let merged_report = incoming_report.clone().or_else(|| locked.report.clone());
+        let started_at = if next == WorkOrderStatus::InProgress && locked.started_at.is_none() {
+            Some(now_ts)
+        } else {
+            locked.started_at
+        };
         let completed_at = if next == WorkOrderStatus::Completed {
             Some(now_ts)
         } else if current == WorkOrderStatus::Completed {
@@ -370,6 +476,7 @@ pub async fn transition(
             status: next.as_str(),
             version: next_version,
             report: merged_report,
+            started_at: started_at,
             completed_at: completed_at,
         })
         .await?;
@@ -506,6 +613,155 @@ fn ensure_order_access(tenant: &TenantContext, user: &User, order: &WorkOrder) -
         return Ok(());
     }
     laravel::abort!(403, "You are not authorized to access this work order.");
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+/// Payload for attaching a private evidence file to a work order (SPEC-008 / R3).
+pub struct NewWorkOrderEvidence {
+    #[validate(required, max_length(200))]
+    /// Original filename (path separators and traversal segments are rejected).
+    pub filename: String,
+    #[validate(required, max_length(100))]
+    /// Declared MIME type (`image/jpeg`, `image/png`, `image/webp`, `application/pdf`).
+    pub mime_type: String,
+    #[validate(required)]
+    /// Base64-encoded file bytes (decoded payload must be <= 5 MiB).
+    pub content_base64: String,
+    /// Optional kind (`photo` | `document` | `signature`).
+    pub kind: Option<String>,
+    /// Optional caption describing the evidence.
+    pub caption: Option<String>,
+}
+
+/// Uploads a private work-order evidence file to `laravel::storage` (default private disk),
+/// enforcing tenant isolation (`404`), technician assignment (`403`), MIME allowlist,
+/// and non-terminal order state (`SEC-008-01`, `SEC-008-02`).
+pub async fn upload_evidence(
+    user: Authenticated<User>,
+    session: Session,
+    order: WorkOrder,
+    Valid(input): Valid<NewWorkOrderEvidence>,
+) -> laravel::Result<Redirect> {
+    let tenant = active_write_tenant(&user, &session).await?;
+    tenant_order(&tenant, &order).await?;
+    ensure_order_access(&tenant, &user, &order)?;
+    if !tenant.can_permission(Permission::FieldOrdersExecute) {
+        laravel::abort!(403, "Your role cannot upload work order evidences.");
+    }
+
+    let status = WorkOrderStatus::parse(&order.status).unwrap_or(WorkOrderStatus::Scheduled);
+    if status.is_terminal() {
+        laravel::abort!(422, "Cannot attach evidences to a completed or canceled work order.");
+    }
+
+    let decoded = match base64::engine::general_purpose::STANDARD.decode(input.content_base64.trim()) {
+        Ok(bytes) => bytes,
+        Err(_) => laravel::abort!(422, "content_base64 is not valid base64."),
+    };
+    let canonical_mime = match validate_evidence_upload(&input.filename, &input.mime_type, decoded.len()) {
+        Ok(mime) => mime,
+        Err(msg) => laravel::abort!(422, "{msg}"),
+    };
+
+    let kind = match input.kind.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some("photo") | None => "photo",
+        Some("document") => "document",
+        Some("signature") => "signature",
+        Some(_) => laravel::abort!(422, "Invalid evidence kind."),
+    };
+    let caption = input
+        .caption
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(240).collect::<String>());
+
+    let filename = input.filename.trim().to_string();
+    let size_bytes = decoded.len() as i64;
+    let storage_key = format!(
+        "tenants/{}/work-orders/{}/evidences/{}-{}",
+        tenant.organization.id,
+        order.id,
+        laravel::str::random(16),
+        filename
+    );
+
+    storage::put(&storage_key, decoded).await?;
+
+    let created = create!(WorkOrderEvidence {
+        organization_id: tenant.organization.id,
+        work_order_id: order.id,
+        uploaded_by_user_id: Some(user.id),
+        kind: kind,
+        caption: caption,
+        filename: filename,
+        mime_type: canonical_mime,
+        size_bytes: size_bytes,
+        storage_key: storage_key,
+    })
+    .await?;
+
+    audit::record(
+        Some(user.id),
+        Some(tenant.organization.id),
+        "work_order.evidence_uploaded",
+        "work_order_evidence",
+        Some(created.id),
+    )
+    .await?;
+
+    Ok(Redirect::back())
+}
+
+/// Streams a private work-order evidence file after checking tenant isolation (`404`)
+/// and technician object-level authorization (`403`).
+pub async fn download_evidence(
+    user: Authenticated<User>,
+    session: Session,
+    order: WorkOrder,
+    evidence: WorkOrderEvidence,
+) -> laravel::Result<Response> {
+    let tenant = active_tenant(&user, &session).await?;
+    tenant_order(&tenant, &order).await?;
+    if evidence.organization_id != tenant.organization.id || evidence.work_order_id != order.id {
+        laravel::abort!(404);
+    }
+    ensure_order_access(&tenant, &user, &order)?;
+
+    let bytes = storage::get(&evidence.storage_key).await?;
+    let safe_filename: String = evidence
+        .filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '.' | '-' | '_' | ' '))
+        .collect();
+    let display_name = if safe_filename.is_empty() {
+        "evidence".to_string()
+    } else {
+        safe_filename
+    };
+
+    let mut response = Response::new(bytes.to_vec());
+    response.headers_mut().insert(
+        "content-type",
+        evidence
+            .mime_type
+            .parse()
+            .unwrap_or_else(|_| "application/octet-stream".parse().expect("valid header")),
+    );
+    response.headers_mut().insert(
+        "content-disposition",
+        format!("inline; filename=\"{display_name}\"")
+            .parse()
+            .expect("valid header"),
+    );
+    response
+        .headers_mut()
+        .insert("cache-control", "private, no-store".parse().expect("valid header"));
+    response
+        .headers_mut()
+        .insert("x-content-type-options", "nosniff".parse().expect("valid header"));
+    Ok(response)
 }
 
 /// Streams a real PDF 1.4 technical report for a work order (`FIND-015`).

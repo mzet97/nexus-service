@@ -49,11 +49,20 @@ pub mod portal;
 pub mod profile;
 /// Projects.
 pub mod projects;
+/// Progressive Web App static shell handlers.
+pub mod pwa;
 #[cfg(feature = "pro")]
+/// Quotes.
 pub mod quotes;
+#[cfg(feature = "pro")]
+/// Scheduling and dispatch board.
+pub mod scheduling;
 #[cfg(feature = "pro")]
 /// Search.
 pub mod search;
+#[cfg(feature = "pro")]
+/// Versioned service templates.
+pub mod service_templates;
 /// Showcase.
 pub mod showcase;
 #[cfg(feature = "pro")]
