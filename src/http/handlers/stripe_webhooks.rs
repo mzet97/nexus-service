@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use serde_json::json;
@@ -9,8 +10,9 @@ use crate::support::stripe_webhook;
 use crate::workflows::failed_payment_recovery::FailedPaymentRecovery;
 
 /// Receives Stripe webhooks. Signature is verified over the exact raw
-/// body before any parsing or state change; events are deduplicated by
-/// Stripe event id; subscription state is driven only from here.
+/// body before any parsing or state change; deduplication and subscription
+/// state transitions execute atomically under row locks so transient failures
+/// allow safe retries without dropping or duplicating events (`KIT-02`, `AC-BILLING-001`).
 pub async fn receive(request: Request) -> laravel::Result<Json<serde_json::Value>> {
     let secret = match laravel::config()
         .section::<crate::config::services::Stripe>()
@@ -41,45 +43,69 @@ pub async fn receive(request: Request) -> laravel::Result<Json<serde_json::Value
         laravel::abort!(400, "Missing event id.");
     }
 
-    // Idempotency: a redelivered event is acknowledged, never reprocessed.
-    if IncomingWebhookEvent::first_where(IncomingWebhookEvent::event_id.eq(event_id.clone()))
-        .await?
-        .is_some()
-    {
+    let (duplicate, recovery_subscription_id) = db::transaction_with_attempts(3, async |_| {
+        let mut record = match IncomingWebhookEvent::query()
+            .filter(IncomingWebhookEvent::event_id.eq(event_id.clone()))
+            .lock_for_update()
+            .first()
+            .await?
+        {
+            Some(existing) if existing.processed_at.is_some() => {
+                return Ok((true, None));
+            }
+            Some(unprocessed) => unprocessed,
+            None => {
+                create!(IncomingWebhookEvent {
+                    provider: "stripe",
+                    event_id: event_id.clone(),
+                    event_type: event_type.clone(),
+                    payload: payload.clone(),
+                })
+                .await?
+            }
+        };
+
+        let object = &event["data"]["object"];
+        let recovery_id = match event_type.as_str() {
+            "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" => {
+                sync_subscription(object, &event_type).await?
+            }
+            "invoice.paid" => {
+                if let Some(subscription_id) = object["subscription"].as_str() {
+                    set_status_by_provider_id(subscription_id, "active").await?;
+                }
+                None
+            }
+            "invoice.payment_failed" => {
+                if let Some(subscription_id) = object["subscription"].as_str() {
+                    set_status_by_provider_id(subscription_id, "past_due").await?;
+                    find_by_provider_id(subscription_id).await?.map(|s| s.id)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+
+        update!(record {
+            processed_at: Some(laravel::now().timestamp())
+        })
+        .await?;
+
+        Ok((false, recovery_id))
+    })
+    .await?;
+
+    if duplicate {
         return Ok(Json(json!({ "received": true, "duplicate": true })));
     }
 
-    let mut record = create!(IncomingWebhookEvent {
-        provider: "stripe",
-        event_id: event_id,
-        event_type: event_type.clone(),
-        payload: payload.clone(),
-    })
-    .await?;
-
-    let object = &event["data"]["object"];
-    match event_type.as_str() {
-        "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" => {
-            sync_subscription(object, &event_type).await?;
-        }
-        "invoice.paid" => {
-            if let Some(subscription_id) = object["subscription"].as_str() {
-                set_status_by_provider_id(subscription_id, "active").await?;
-            }
-        }
-        "invoice.payment_failed" => {
-            if let Some(subscription_id) = object["subscription"].as_str() {
-                set_status_by_provider_id(subscription_id, "past_due").await?;
-                start_recovery(subscription_id).await?;
-            }
-        }
-        _ => {}
+    if let Some(subscription_id) = recovery_subscription_id {
+        FailedPaymentRecovery { subscription_id }
+            .start()
+            .unique(format!("payment-recovery.{subscription_id}"))
+            .await?;
     }
-
-    update!(record {
-        processed_at: Some(laravel::now().timestamp())
-    })
-    .await?;
 
     Ok(Json(json!({ "received": true })))
 }
@@ -99,23 +125,10 @@ async fn set_status_by_provider_id(provider_subscription_id: &str, status: &str)
     Ok(())
 }
 
-async fn start_recovery(provider_subscription_id: &str) -> laravel::Result<()> {
-    if let Some(subscription) = find_by_provider_id(provider_subscription_id).await? {
-        FailedPaymentRecovery {
-            subscription_id: subscription.id,
-        }
-        .start()
-        .unique(format!("payment-recovery.{}", subscription.id))
-        .await?;
-    }
-
-    Ok(())
-}
-
-async fn sync_subscription(object: &serde_json::Value, event_type: &str) -> laravel::Result<()> {
+async fn sync_subscription(object: &serde_json::Value, event_type: &str) -> laravel::Result<Option<i64>> {
     let provider_subscription_id = object["id"].as_str().unwrap_or_default();
     if provider_subscription_id.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
 
     let status = if event_type == "customer.subscription.deleted" {
@@ -129,17 +142,12 @@ async fn sync_subscription(object: &serde_json::Value, event_type: &str) -> lara
     if let Some(subscription) = find_by_provider_id(provider_subscription_id).await? {
         let mut subscription = subscription;
         let became_past_due = subscription.status != "past_due" && status == "past_due";
+        let sub_id = subscription.id;
         update!(subscription { status: status }).await?;
 
-        if became_past_due {
-            start_recovery(provider_subscription_id).await?;
-        }
-
-        return Ok(());
+        return Ok(became_past_due.then_some(sub_id));
     }
 
-    // First sight of this subscription: attach it to the organization
-    // recorded in the subscription metadata at checkout time.
     let organization_id = object["metadata"]["organization_id"]
         .as_str()
         .and_then(|value| value.parse::<i64>().ok());
@@ -163,14 +171,9 @@ async fn sync_subscription(object: &serde_json::Value, event_type: &str) -> lara
         .await?;
 
         if status == "past_due" {
-            FailedPaymentRecovery {
-                subscription_id: created.id,
-            }
-            .start()
-            .unique(format!("payment-recovery.{}", created.id))
-            .await?;
+            return Ok(Some(created.id));
         }
     }
 
-    Ok(())
+    Ok(None)
 }

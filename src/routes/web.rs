@@ -1,6 +1,6 @@
-use laravel::prelude::*;
-
 use laravel::auth::RedirectIfAuthenticated;
+use laravel::http::middleware::Throttle;
+use laravel::prelude::*;
 
 #[cfg(feature = "pro")]
 use crate::http::handlers::{
@@ -15,26 +15,44 @@ pub fn routes(route: &mut Router) {
     route.get("/features", showcase::features_page);
     #[cfg(feature = "pro")]
     {
-        route.get("/portal/{token}", portal::show);
-        route.post("/portal/{token}/quotes/{quote}/decide", portal::decide);
+        route
+            .get("/portal/access/{token}", portal::redeem)
+            .middleware(Throttle::per_minute(15).bucket("portal-magic"));
+        route
+            .middleware(Throttle::per_minute(60).bucket("portal"))
+            .group(|route| {
+                route.get("/portal", portal::show);
+                route.post("/portal/quotes/{quote}/decide", portal::decide);
+                route.post("/portal/logout", portal::logout);
+            });
     }
     route.get("/docs", showcase::docs_index);
     route.get("/docs/{slug}", showcase::docs_show);
     route.get("/health/live", health::live);
     route.get("/health/ready", health::ready);
     route.get("/login", auth::show_login);
-    route.post("/login", auth::login);
+    route
+        .post("/login", auth::login)
+        .middleware(Throttle::per_minute(20).bucket("auth-login"));
     route.get("/register", auth::show_register);
-    route.post("/register", auth::register);
+    route
+        .post("/register", auth::register)
+        .middleware(Throttle::per_minute(10).bucket("auth-register"));
     route.post("/logout", auth::logout);
     route.get("/verify-email", verification::notice);
-    route.post("/verify-email", verification::resend);
+    route
+        .post("/verify-email", verification::resend)
+        .middleware(Throttle::per_minute(10).bucket("auth-verify"));
     route.get("/verify-email/{id}/{hash}", verification::verify);
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/forgot-password", passwords::show_forgot_password);
-        route.post("/forgot-password", passwords::send_reset_link);
+        route
+            .post("/forgot-password", passwords::send_reset_link)
+            .middleware(Throttle::per_minute(10).bucket("auth-password-reset"));
         route.get("/reset-password/{token}", passwords::show_reset_password);
-        route.post("/reset-password", passwords::reset_password);
+        route
+            .post("/reset-password", passwords::reset_password)
+            .middleware(Throttle::per_minute(10).bucket("auth-password-reset"));
     });
     route.get("/dashboard", dashboard::show);
     route.get("/profile", profile::show);
@@ -63,7 +81,9 @@ pub fn routes(route: &mut Router) {
         route.post("/customers/{customer}/locations", customers::store_location);
         route.post("/customers", customers::store);
         route.delete("/customers/{customer}", customers::destroy);
-        route.get("/customers/{customer}/portal-token", portal::issue_token);
+        route
+            .post("/customers/{customer}/portal-token", portal::issue_token)
+            .middleware(Throttle::per_minute(20).bucket("portal-issue"));
         route.get("/quotes", quotes::index);
         route.post("/quotes", quotes::store);
         route.post("/quotes/{quote}/transition", quotes::transition);
@@ -87,7 +107,9 @@ pub fn routes(route: &mut Router) {
     #[cfg(feature = "pro")]
     {
         route.get("/ai", ai::playground);
-        route.post("/ai", ai::playground_chat);
+        route
+            .post("/ai", ai::playground_chat)
+            .middleware(Throttle::per_minute(30).bucket("ai-chat"));
         route.get("/organizations", organizations::index);
         route.post("/organizations", organizations::store);
         route.post("/organizations/{organization}/switch", organizations::switch);

@@ -25,7 +25,9 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
             .parse()
             .unwrap(),
     );
-    headers.insert("referrer-policy", "strict-origin-when-cross-origin".parse().unwrap());
+    if !headers.contains_key("referrer-policy") {
+        headers.insert("referrer-policy", "strict-origin-when-cross-origin".parse().unwrap());
+    }
     headers.insert(
         "permissions-policy",
         "camera=(), microphone=(), geolocation=()".parse().unwrap(),

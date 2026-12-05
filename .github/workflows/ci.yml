@@ -15,7 +15,7 @@ concurrency:
 jobs:
     rust:
         name: Rust
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         services:
             postgres:
                 image: postgres:18-alpine
@@ -32,14 +32,16 @@ jobs:
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
-            # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
-            - uses: actions/checkout@v7
-
-            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+              with:
+                  toolchain: stable
                   components: rustfmt, clippy
 
             - name: Check formatting
@@ -52,11 +54,11 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
-            - name: Test
-              run: cargo test
+            - name: Test (Pro / Full)
+              run: cargo test --locked
 
-            - name: Test Community edition (no Pro features)
-              run: cargo test --no-default-features
+            - name: Test (Community edition — no Pro features)
+              run: cargo test --no-default-features --locked
 
             - name: Licensing consistency audit
               run: sh scripts/check-licensing.sh
@@ -64,13 +66,18 @@ jobs:
             - name: Documentation coverage audit (100% rustdoc)
               run: sh scripts/check-docs.sh
 
+            - name: Security advisory exception ledger audit
+              run: python3 scripts/check-security-exceptions.py
+
     frontend:
         name: Frontend
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: 24
                   cache: npm
@@ -89,7 +96,7 @@ jobs:
 
     e2e:
         name: E2E (Playwright)
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         services:
             postgres:
                 image: postgres:18-alpine
@@ -106,13 +113,17 @@ jobs:
         env:
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            - uses: dtolnay/rust-toolchain@stable
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+              with:
+                  toolchain: stable
 
             - uses: Swatinem/rust-cache@v2
 
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: 24
                   cache: npm
@@ -144,7 +155,7 @@ jobs:
 
             - name: Upload E2E failure context
               if: failure()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: playwright-failure-context
                   path: test-results/

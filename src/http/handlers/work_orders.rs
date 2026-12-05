@@ -1,15 +1,25 @@
-//! Work orders handler (Nexus, SPEC-008). Explicit state machine;
-//! completion is blocked while any required checklist item is pending.
+//! Work orders handler (Nexus, SPEC-008, SPEC-032, SPEC-035).
+//!
+//! Enforces typed RBAC + object-level technician authorization (`FIND-002`),
+//! typed state transitions (`WorkOrderStatus`), transactional creation and
+//! completion with row-level locks (`FIND-006`), idempotent checklist state
+//! assignment with optimistic versioning, batched checklist loading (zero N+1,
+//! `FIND-020`), and non-destructive `report` updates.
+
+use std::collections::HashMap;
 
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::http::handlers::quotes::{active_tenant, tenant_customer};
-use crate::models::{User, WorkOrder, WorkOrderChecklistItem};
+use crate::http::handlers::quotes::{active_tenant, active_write_tenant, tenant_customer};
+use crate::models::{Customer, OrganizationMembership, User, WorkOrder, WorkOrderChecklistItem};
+use crate::support::authorization::Permission;
+use crate::support::nexus_domain::WorkOrderStatus;
 use crate::support::tenancy::TenantContext;
 
 /// Checklist templates by service type (SPEC-008 initial set).
@@ -51,102 +61,213 @@ pub struct NewWorkOrder {
     pub template: Option<String>,
     /// Scheduled date (YYYY-MM-DD).
     pub scheduled_for: Option<String>,
+    /// Optional assigned technician user id (must belong to the active organization).
+    pub assigned_user_id: Option<i64>,
+    /// Optional IANA timezone identifier (defaults to `America/Sao_Paulo`).
+    pub timezone: Option<String>,
 }
 
-/// Work orders list (agenda) for the active tenant.
+/// Work orders list (backoffice agenda) for the active tenant.
 pub async fn index(user: Authenticated<User>, session: Session) -> laravel::Result<Page> {
     let tenant = active_tenant(&user, &session).await?;
-    if !tenant.can("crm.read") {
+    let can_read_all = tenant.can_permission(Permission::FieldOrdersReadAll);
+    let can_read_assigned = tenant.can_permission(Permission::FieldOrdersReadAssigned);
+    if !can_read_all && !can_read_assigned {
         laravel::abort!(403, "Your role cannot view work orders.");
     }
-    let orders = work_orders_json(&tenant).await?;
+
+    let assigned_only = if can_read_all { None } else { Some(user.id) };
+    let orders = work_orders_json(&tenant, assigned_only).await?;
+    let customers = Customer::query()
+        .filter(Customer::organization_id.eq(tenant.organization.id))
+        .order_by(Customer::name.asc())
+        .limit(200)
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "FieldService/WorkOrders",
-        props! { orders, organization => &tenant.organization, "locale" => crate::http::handlers::profile::locale_for(&user).await },
+        props! {
+            orders,
+            customers,
+            can_reopen => tenant.can_permission(Permission::FieldOrdersReopen),
+            organization => &tenant.organization,
+            "locale" => crate::http::handlers::profile::locale_for(&user).await
+        },
     ))
 }
 
-/// Technician field view (PWA, online): today's assigned/scheduled work.
+/// Technician mobile-first field view (online): strictly scoped to the
+/// authenticated technician's assigned orders unless the user holds
+/// `FieldOrdersReadAll` (e.g. operations manager / dispatcher).
 pub async fn field(user: Authenticated<User>, session: Session) -> laravel::Result<Page> {
     let tenant = active_tenant(&user, &session).await?;
-    let orders = work_orders_json(&tenant).await?;
+    let can_read_all = tenant.can_permission(Permission::FieldOrdersReadAll);
+    let can_read_assigned = tenant.can_permission(Permission::FieldOrdersReadAssigned);
+    if !can_read_all && !can_read_assigned {
+        laravel::abort!(403, "Your role cannot access the field view.");
+    }
+
+    // Technicians see strictly their own assigned work orders (`AC-FIELD-001`).
+    let assigned_only = if can_read_all { None } else { Some(user.id) };
+    let orders = work_orders_json(&tenant, assigned_only).await?;
 
     Ok(inertia::render(
         "Field/Index",
-        props! { orders, organization => &tenant.organization, "locale" => crate::http::handlers::profile::locale_for(&user).await },
+        props! {
+            orders,
+            assigned_only => assigned_only.is_some(),
+            organization => &tenant.organization,
+            "locale" => crate::http::handlers::profile::locale_for(&user).await
+        },
     ))
 }
 
-async fn work_orders_json(tenant: &TenantContext) -> laravel::Result<serde_json::Value> {
-    let orders = WorkOrder::query()
-        .filter(WorkOrder::organization_id.eq(tenant.organization.id))
-        .order_by(WorkOrder::id.desc())
+/// Batched work-order loader with zero N+1 checklist queries (`FIND-020`).
+async fn work_orders_json(tenant: &TenantContext, assigned_user_id: Option<i64>) -> laravel::Result<serde_json::Value> {
+    let orders = match assigned_user_id {
+        Some(uid) => {
+            WorkOrder::query()
+                .filter(WorkOrder::organization_id.eq(tenant.organization.id) & WorkOrder::assigned_user_id.eq(uid))
+                .order_by(WorkOrder::id.desc())
+                .limit(100)
+                .get()
+                .await?
+        }
+        None => {
+            WorkOrder::query()
+                .filter(WorkOrder::organization_id.eq(tenant.organization.id))
+                .order_by(WorkOrder::id.desc())
+                .limit(100)
+                .get()
+                .await?
+        }
+    };
+
+    if orders.is_empty() {
+        return Ok(serde_json::Value::Array(Vec::new()));
+    }
+
+    let order_ids: Vec<i64> = orders.iter().map(|o| o.id).collect();
+    let all_items = WorkOrderChecklistItem::query()
+        .filter(
+            WorkOrderChecklistItem::organization_id.eq(tenant.organization.id)
+                & WorkOrderChecklistItem::work_order_id.is_in(order_ids),
+        )
+        .order_by(WorkOrderChecklistItem::id.asc())
         .get()
         .await?;
-    let mut out = Vec::new();
-    for order in &orders {
-        let items = WorkOrderChecklistItem::query()
-            .filter(WorkOrderChecklistItem::work_order_id.eq(order.id))
-            .order_by(WorkOrderChecklistItem::id.asc())
-            .get()
-            .await?;
-        out.push(json!({
-            "id": order.id,
-            "customer_id": order.customer_id,
-            "title": order.title,
-            "status": order.status,
-            "scheduled_for": order.scheduled_for,
-            "report": order.report,
-            "checklist": items.iter().map(|i| json!({
-                "id": i.id, "label": i.label, "required": i.required, "done": i.done,
-            })).collect::<Vec<_>>(),
+
+    let mut items_by_order: HashMap<i64, Vec<serde_json::Value>> = HashMap::new();
+    for item in all_items {
+        items_by_order.entry(item.work_order_id).or_default().push(json!({
+            "id": item.id,
+            "label": item.label,
+            "required": item.required,
+            "done": item.done,
+            "version": item.version,
         }));
     }
+
+    let out = orders
+        .iter()
+        .map(|order| {
+            json!({
+                "id": order.id,
+                "customer_id": order.customer_id,
+                "assigned_user_id": order.assigned_user_id,
+                "title": order.title,
+                "status": order.status,
+                "version": order.version,
+                "scheduled_for": order.scheduled_for,
+                "timezone": order.timezone,
+                "report": order.report,
+                "checklist": items_by_order.remove(&order.id).unwrap_or_default(),
+            })
+        })
+        .collect();
+
     Ok(serde_json::Value::Array(out))
 }
 
-/// Create a work order with its checklist from a template.
+/// Create a work order with its checklist from a template inside one transaction.
 pub async fn store(
     user: Authenticated<User>,
     session: Session,
     Valid(input): Valid<NewWorkOrder>,
 ) -> laravel::Result<Redirect> {
-    let tenant = active_tenant(&user, &session).await?;
-    if !tenant.can("crm.write") {
+    let tenant = active_write_tenant(&user, &session).await?;
+    if !tenant.can_permission(Permission::FieldOrdersCreate) {
         laravel::abort!(403, "Your role cannot create work orders.");
     }
     let customer = tenant_customer(&tenant, input.customer_id).await?;
 
-    let order = create!(WorkOrder {
-        organization_id: tenant.organization.id,
-        customer_id: customer.id,
-        title: input.title.clone(),
-        status: "scheduled",
-        scheduled_for: input.scheduled_for.clone(),
-        assigned_user_id: Some(user.id),
+    let assigned_user_id = match input.assigned_user_id {
+        Some(target_uid) => {
+            if !tenant.can_permission(Permission::FieldOrdersAssign) && target_uid != user.id {
+                laravel::abort!(403, "Your role cannot assign work orders to other technicians.");
+            }
+            let is_member = OrganizationMembership::first_where(
+                OrganizationMembership::organization_id.eq(tenant.organization.id)
+                    & OrganizationMembership::user_id.eq(target_uid),
+            )
+            .await?
+            .is_some();
+            if !is_member {
+                laravel::abort!(422, "Assigned technician does not belong to this organization.");
+            }
+            Some(target_uid)
+        }
+        None => Some(user.id),
+    };
+
+    let org_id = tenant.organization.id;
+    let customer_id = customer.id;
+    let user_id = user.id;
+    let title = input.title.clone();
+    let scheduled_for = input.scheduled_for.clone();
+    let timezone = input
+        .timezone
+        .clone()
+        .filter(|tz| !tz.trim().is_empty())
+        .unwrap_or_else(|| "America/Sao_Paulo".to_string());
+    let labels = checklist_template(input.template.as_deref().unwrap_or("generic"));
+
+    db::transaction(async |_| {
+        let order = create!(WorkOrder {
+            organization_id: org_id,
+            customer_id: customer_id,
+            title: title.clone(),
+            status: WorkOrderStatus::Scheduled.as_str(),
+            scheduled_for: scheduled_for.clone(),
+            timezone: timezone.clone(),
+            assigned_user_id: assigned_user_id,
+        })
+        .await?;
+
+        for label in &labels {
+            create!(WorkOrderChecklistItem {
+                organization_id: org_id,
+                work_order_id: order.id,
+                label: *label,
+                required: true,
+                done: false,
+            })
+            .await?;
+        }
+
+        audit::record(
+            Some(user_id),
+            Some(org_id),
+            "work_order.created",
+            "work_order",
+            Some(order.id),
+        )
+        .await?;
+        Ok(())
     })
     .await?;
 
-    for label in checklist_template(input.template.as_deref().unwrap_or("generic")) {
-        create!(WorkOrderChecklistItem {
-            organization_id: tenant.organization.id,
-            work_order_id: order.id,
-            label: label,
-            required: true,
-            done: false,
-        })
-        .await?;
-    }
-
-    audit::record(
-        Some(user.id),
-        Some(tenant.organization.id),
-        "work_order.created",
-        "work_order",
-        Some(order.id),
-    )
-    .await?;
     Ok(Redirect::route(index, ()))
 }
 
@@ -157,90 +278,212 @@ pub struct TransitionOrder {
     #[validate(required)]
     /// Target status.
     pub to: String,
-    /// Technical report (used at completion).
+    /// Optional technical report (preserves existing value when omitted).
     pub report: Option<String>,
 }
 
-/// Transition a work order; completion requires a finished checklist.
+/// Transition a work order inside a locked transaction; completion requires all
+/// required checklist items to be finished, and reopening terminal orders
+/// requires `Permission::FieldOrdersReopen`.
 pub async fn transition(
     user: Authenticated<User>,
     session: Session,
-    mut order: WorkOrder,
+    order: WorkOrder,
     Valid(form): Valid<TransitionOrder>,
 ) -> laravel::Result<Redirect> {
-    let tenant = active_tenant(&user, &session).await?;
+    let tenant = active_write_tenant(&user, &session).await?;
     tenant_order(&tenant, &order).await?;
-    if !tenant.can("crm.write") {
-        laravel::abort!(403, "Your role cannot change work orders.");
-    }
+    ensure_order_access(&tenant, &user, &order)?;
 
-    let next = form.to.as_str();
-    let allowed: &[&str] = match order.status.as_str() {
-        "draft" => &["scheduled", "canceled"],
-        "scheduled" => &["assigned", "in_progress", "canceled"],
-        "assigned" => &["en_route", "in_progress", "canceled"],
-        "en_route" => &["on_site", "canceled"],
-        "on_site" | "in_progress" | "paused" => &[
-            "in_progress",
-            "paused",
-            "awaiting_parts",
-            "awaiting_approval",
-            "completed",
-            "canceled",
-        ],
-        "awaiting_parts" | "awaiting_approval" => &["in_progress", "canceled"],
-        _ => &[],
-    };
-    if !allowed.contains(&next) {
+    let Some(next) = WorkOrderStatus::parse(&form.to) else {
         laravel::abort!(422, "Invalid work order transition.");
-    }
+    };
 
-    if next == "completed" {
-        let pending = WorkOrderChecklistItem::query()
-            .filter(
-                WorkOrderChecklistItem::work_order_id.eq(order.id)
-                    & WorkOrderChecklistItem::required.eq(true)
-                    & WorkOrderChecklistItem::done.eq(false),
-            )
-            .count()
-            .await?;
-        if pending > 0 {
-            laravel::abort!(422, "Required checklist items are still pending.");
+    let current_initial = WorkOrderStatus::parse(&order.status).unwrap_or(WorkOrderStatus::Scheduled);
+    if current_initial.is_terminal() {
+        if !tenant.can_permission(Permission::FieldOrdersReopen) {
+            laravel::abort!(403, "Your role cannot reopen completed or canceled work orders.");
         }
+    } else if next == WorkOrderStatus::Completed {
+        if !tenant.can_permission(Permission::FieldOrdersComplete) {
+            laravel::abort!(403, "Your role cannot complete work orders.");
+        }
+    } else if !tenant.can_permission(Permission::FieldOrdersExecute) {
+        laravel::abort!(403, "Your role cannot execute work orders.");
     }
 
-    let id = order.id;
-    update!(order {
-        status: next,
-        report: form.report.clone(),
+    let order_id = order.id;
+    let org_id = tenant.organization.id;
+    let user_id = user.id;
+    let incoming_report = form.report.clone();
+    let can_reopen = tenant.can_permission(Permission::FieldOrdersReopen);
+    let now_ts = laravel::now().timestamp();
+
+    db::transaction_with_attempts(3, async |_| {
+        let Some(mut locked) = WorkOrder::query()
+            .filter(WorkOrder::id.eq(order_id) & WorkOrder::organization_id.eq(org_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            laravel::abort!(404);
+        };
+
+        let current = WorkOrderStatus::parse(&locked.status).unwrap_or(WorkOrderStatus::Scheduled);
+        let valid_transition = if current.is_terminal() {
+            can_reopen && current.can_reopen_to(next)
+        } else {
+            current.can_transition_to(next)
+        };
+        if !valid_transition {
+            laravel::abort!(422, "Invalid work order transition.");
+        }
+
+        if next == WorkOrderStatus::Completed {
+            let pending = WorkOrderChecklistItem::query()
+                .filter(
+                    WorkOrderChecklistItem::work_order_id.eq(order_id)
+                        & WorkOrderChecklistItem::organization_id.eq(org_id)
+                        & WorkOrderChecklistItem::required.eq(true)
+                        & WorkOrderChecklistItem::done.eq(false),
+                )
+                .count()
+                .await?;
+            if pending > 0 {
+                laravel::abort!(422, "Required checklist items are still pending.");
+            }
+        }
+
+        // Preserve any previously saved report when `form.report` is omitted (`FIND-020`).
+        let merged_report = incoming_report.clone().or_else(|| locked.report.clone());
+        let completed_at = if next == WorkOrderStatus::Completed {
+            Some(now_ts)
+        } else if current == WorkOrderStatus::Completed {
+            None
+        } else {
+            locked.completed_at
+        };
+        let next_version = locked.version + 1;
+
+        update!(locked {
+            status: next.as_str(),
+            version: next_version,
+            report: merged_report,
+            completed_at: completed_at,
+        })
+        .await?;
+
+        let event_name = if current.is_terminal() {
+            format!("work_order.reopened_{}", next.as_str())
+        } else {
+            format!("work_order.{}", next.as_str())
+        };
+        audit::record(Some(user_id), Some(org_id), &event_name, "work_order", Some(order_id)).await?;
+
+        Ok(())
     })
     .await?;
-    audit::record(
-        Some(user.id),
-        Some(tenant.organization.id),
-        &format!("work_order.{next}"),
-        "work_order",
-        Some(id),
-    )
-    .await?;
+
     Ok(Redirect::route(index, ()))
 }
 
-/// Toggle a checklist item done/pending.
+#[laravel::input]
+#[validate(authenticated)]
+/// Idempotent checklist update payload (FIND-006).
+/// When `completed` is omitted, falls back to flipping the item state for
+/// backward compatibility with existing form callers; new callers should send
+/// explicit `completed`, `expected_version`, and `operation_id`.
+pub struct ChecklistItemUpdate {
+    /// Explicit target state (`true` = done, `false` = pending).
+    pub completed: Option<bool>,
+    /// Optimistic concurrency version expected by the caller.
+    pub expected_version: Option<i32>,
+    /// Client-supplied idempotency token for safe retries.
+    pub operation_id: Option<String>,
+}
+
+/// Update a checklist item atomically under a lock on its parent work order.
+/// Refuses edits on completed/canceled orders (`AC-FIELD-003`) and enforces
+/// object-level technician authorization (`AC-FIELD-001`).
 pub async fn toggle_item(
     user: Authenticated<User>,
     session: Session,
-    mut item: WorkOrderChecklistItem,
+    item: WorkOrderChecklistItem,
+    Valid(input): Valid<ChecklistItemUpdate>,
 ) -> laravel::Result<Redirect> {
-    let tenant = active_tenant(&user, &session).await?;
+    let tenant = active_write_tenant(&user, &session).await?;
     if item.organization_id != tenant.organization.id {
         laravel::abort!(404);
     }
-    if !tenant.can("crm.write") {
+    if !tenant.can_permission(Permission::FieldOrdersExecute) {
         laravel::abort!(403, "Your role cannot change checklists.");
     }
-    let done = !item.done;
-    update!(item { done: done }).await?;
+
+    let item_id = item.id;
+    let work_order_id = item.work_order_id;
+    let org_id = tenant.organization.id;
+    let user_id = user.id;
+    let can_read_all = tenant.can_permission(Permission::FieldOrdersReadAll);
+    let completed_opt = input.completed;
+    let expected_version = input.expected_version;
+    let operation_id = input.operation_id.clone();
+
+    db::transaction_with_attempts(3, async |_| {
+        let Some(parent) = WorkOrder::query()
+            .filter(WorkOrder::id.eq(work_order_id) & WorkOrder::organization_id.eq(org_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            laravel::abort!(404);
+        };
+
+        if !can_read_all && parent.assigned_user_id != Some(user_id) {
+            laravel::abort!(403, "You can only update checklists on work orders assigned to you.");
+        }
+
+        let parent_status = WorkOrderStatus::parse(&parent.status).unwrap_or(WorkOrderStatus::Scheduled);
+        if parent_status.is_terminal() {
+            laravel::abort!(422, "Cannot modify checklist of a completed or canceled work order.");
+        }
+
+        let Some(mut locked_item) = WorkOrderChecklistItem::query()
+            .filter(WorkOrderChecklistItem::id.eq(item_id) & WorkOrderChecklistItem::organization_id.eq(org_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            laravel::abort!(404);
+        };
+
+        // Idempotent replay: same operation_id was already applied.
+        if let Some(ref op_id) = operation_id
+            && locked_item.last_operation_id.as_deref() == Some(op_id.as_str())
+        {
+            return Ok(());
+        }
+
+        if let Some(expected) = expected_version
+            && locked_item.version != expected
+        {
+            laravel::abort!(409, "Checklist item was modified concurrently; refresh and retry.");
+        }
+
+        let target_done = completed_opt.unwrap_or(!locked_item.done);
+        let next_version = locked_item.version + 1;
+        let next_op = operation_id.clone().or_else(|| locked_item.last_operation_id.clone());
+
+        update!(locked_item {
+            done: target_done,
+            version: next_version,
+            last_operation_id: next_op,
+        })
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
     Ok(Redirect::route(index, ()))
 }
 
@@ -252,14 +495,31 @@ pub async fn tenant_order(tenant: &TenantContext, order: &WorkOrder) -> laravel:
     Ok(())
 }
 
-/// Printable technical report for a completed (or any) work order.
-/// "PDF" is produced by the browser's print-to-PDF on this page.
+/// Object-level authorization: technicians without `FieldOrdersReadAll` may
+/// only view or operate on work orders explicitly assigned to them.
+fn ensure_order_access(tenant: &TenantContext, user: &User, order: &WorkOrder) -> laravel::Result<()> {
+    if tenant.can_permission(Permission::FieldOrdersReadAll) {
+        return Ok(());
+    }
+    if tenant.can_permission(Permission::FieldOrdersReadAssigned) && order.assigned_user_id == Some(user.id) {
+        return Ok(());
+    }
+    laravel::abort!(403, "You are not authorized to access this work order.");
+}
+
+/// Printable technical report for a work order (browser print fallback until
+/// persisted Rust PDF generation lands in SPEC-021 / R2-R3).
 pub async fn report(user: Authenticated<User>, session: Session, order: WorkOrder) -> laravel::Result<Page> {
     let tenant = active_tenant(&user, &session).await?;
     tenant_order(&tenant, &order).await?;
-    let customer = crate::models::Customer::find(order.customer_id).await?;
+    ensure_order_access(&tenant, &user, &order)?;
+
+    let customer = Customer::find(order.customer_id).await?;
     let items = WorkOrderChecklistItem::query()
-        .filter(WorkOrderChecklistItem::work_order_id.eq(order.id))
+        .filter(
+            WorkOrderChecklistItem::work_order_id.eq(order.id)
+                & WorkOrderChecklistItem::organization_id.eq(tenant.organization.id),
+        )
         .order_by(WorkOrderChecklistItem::id.asc())
         .get()
         .await?;
@@ -268,8 +528,12 @@ pub async fn report(user: Authenticated<User>, session: Session, order: WorkOrde
         "FieldService/Report",
         props! {
             order => json!({
-                "id": order.id, "title": order.title, "status": order.status,
-                "scheduled_for": order.scheduled_for, "report": order.report,
+                "id": order.id,
+                "title": order.title,
+                "status": order.status,
+                "scheduled_for": order.scheduled_for,
+                "timezone": order.timezone,
+                "report": order.report,
             }),
             customer => json!({ "name": customer.map(|c| c.name) }),
             organization => &tenant.organization,

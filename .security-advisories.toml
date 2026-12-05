@@ -1,0 +1,94 @@
+# Security advisory exception ledger (SPEC-033, Section 45).
+# Every entry matches an advisory pinned transitively inside laravel-rust 0.1.4
+# (rustls 0.21 / rustls-webpki 0.101 / h2 0.3 / lru 0.12) in .cargo/audit.toml.
+# Must be reviewed on every laravel-rust upgrade and expires within 90 days.
+
+[[exceptions]]
+id = "RUSTSEC-2026-0002"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack (rustls 0.21 / lru 0.12); cannot be overridden without upstream framework upgrade."
+mitigation = "Inbound TLS terminates at Cloud Run; outbound TLS targets controlled provider endpoints only. Re-evaluate on next laravel-rust release."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0098"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack (rustls 0.21 / rustls-webpki 0.101)."
+mitigation = "Inbound TLS terminates at Cloud Run; outbound TLS targets controlled provider endpoints only."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0099"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack (rustls 0.21 / rustls-webpki 0.101)."
+mitigation = "Inbound TLS terminates at Cloud Run; outbound TLS targets controlled provider endpoints only."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0104"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack (h2 0.3 / rustls 0.21)."
+mitigation = "Cloud Run terminates external HTTP/2 traffic; internal exposure limited to outbound client calls."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0253"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0258"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0346"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0349"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0382"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."
+
+[[exceptions]]
+id = "RUSTSEC-2026-0441"
+owner = "mzet97"
+approved_by = "mzet97"
+approved_at = "2026-12-04"
+expires_at = "2027-03-04"
+rationale = "Transitively pinned inside laravel-rust 0.1.4 dependency stack."
+mitigation = "Cloud Run edge terminates TLS; tracked for removal upon laravel-rust upgrade."

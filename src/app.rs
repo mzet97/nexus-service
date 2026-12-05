@@ -21,11 +21,18 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
-            // Cloud Run (and any TLS-terminating proxy) describes the
-            // original request in X-Forwarded-*; trust it so generated
-            // URLs are https and request.ip() is the client. Documented
-            // framework option for unknown proxy addresses (SPEC-030).
-            middleware.trust_proxies(["*"]);
+            // Configure trusted proxies via TRUSTED_PROXIES (comma-separated CIDRs/IPs
+            // or "*" for managed TLS-terminating proxies such as Cloud Run; KIT-06).
+            let raw_proxies = std::env::var("TRUSTED_PROXIES").unwrap_or_else(|_| "*".to_string());
+            let proxies: Vec<String> = raw_proxies
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !proxies.is_empty() {
+                middleware.trust_proxies(proxies);
+            }
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(security_headers)

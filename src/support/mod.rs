@@ -5,10 +5,14 @@ pub mod ai;
 #[cfg(feature = "pro")]
 pub mod asaas;
 #[cfg(feature = "pro")]
+pub mod authorization;
+#[cfg(feature = "pro")]
 pub mod billing;
 pub mod catalog;
 #[cfg(feature = "pro")]
 pub mod i18n;
+#[cfg(feature = "pro")]
+pub mod nexus_domain;
 #[cfg(feature = "pro")]
 pub mod stripe;
 #[cfg(feature = "pro")]

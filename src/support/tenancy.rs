@@ -1,17 +1,20 @@
-//! Tenant context (SPEC-004 design, Pro M2).
+//! Tenant context (SPEC-004, SPEC-032).
 //!
 //! The tenant is always resolved from an authenticated user membership —
 //! never trusted from a client-supplied id alone. Handlers and jobs must
 //! carry this context explicitly; cross-tenant existence is hidden (404).
+//! Write operations tied to an explicit session organization refuse to
+//! silently fall back to a different tenant.
 
 use crate::models::{Organization, OrganizationMembership, User};
+use crate::support::authorization::{Permission, Role};
 
 #[derive(Debug, Clone)]
 /// Tenant context.
 pub struct TenantContext {
     /// Organization.
     pub organization: Organization,
-    /// Role within the organization (owner/admin/billing/member/viewer).
+    /// Role within the organization (persisted slug).
     pub role: String,
 }
 
@@ -51,8 +54,8 @@ impl TenantContext {
     }
 
     /// Tenant stored in the session by the organization switcher.
-    /// A session value is honored only when membership still exists;
-    /// otherwise it falls back to the initial organization.
+    /// For read surfaces: falls back to the initial organization if the
+    /// session value is stale or absent.
     pub async fn active_for_user(user: &User, session_organization_id: Option<i64>) -> laravel::Result<Self> {
         if let Some(organization_id) = session_organization_id
             && let Some(context) = Self::for_user(user, organization_id).await?
@@ -63,26 +66,36 @@ impl TenantContext {
         Self::initial_for_user(user).await
     }
 
-    /// Can.
-    pub fn can(&self, permission: &str) -> bool {
-        // RBAC matrix expands in SPEC-005; owners/admins hold all current permissions.
-        match self.role.as_str() {
-            "owner" | "admin" => true,
-            "billing" => matches!(permission, "billing.read" | "billing.manage" | "organization.read"),
-            "member" => matches!(
-                permission,
-                "organization.read"
-                    | "projects.read"
-                    | "projects.write"
-                    | "files.read"
-                    | "files.write"
-                    | "crm.read"
-                    | "crm.write"
-            ),
-            _ => matches!(
-                permission,
-                "organization.read" | "projects.read" | "files.read" | "crm.read"
-            ),
+    /// Strict tenant resolution for write operations (SPEC-032): when a
+    /// session explicitly targets an organization id, refuses to silently
+    /// fall back to another organization if membership was revoked.
+    pub async fn active_for_write(user: &User, session_organization_id: Option<i64>) -> laravel::Result<Self> {
+        if let Some(organization_id) = session_organization_id {
+            match Self::for_user(user, organization_id).await? {
+                Some(context) => return Ok(context),
+                None => laravel::abort!(403, "Your membership in the active organization is no longer valid."),
+            }
         }
+
+        Self::initial_for_user(user).await
+    }
+
+    /// Parsed typed role; unknown role slugs fail closed (`None`).
+    pub fn role_enum(&self) -> Option<Role> {
+        Role::parse(&self.role)
+    }
+
+    /// Checks a typed domain permission against the tenant role matrix.
+    pub fn can_permission(&self, permission: Permission) -> bool {
+        self.role_enum().map(|role| role.grants(permission)).unwrap_or(false)
+    }
+
+    /// Legacy string-based permission check kept for inherited SaaS Kit
+    /// handlers; delegates to the typed RBAC matrix whenever possible.
+    pub fn can(&self, permission: &str) -> bool {
+        if let Some(typed) = Permission::from_legacy(permission) {
+            return self.can_permission(typed);
+        }
+        matches!(self.role.as_str(), "owner" | "admin")
     }
 }

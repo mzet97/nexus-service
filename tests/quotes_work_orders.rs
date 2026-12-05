@@ -1,4 +1,5 @@
 #![cfg(feature = "pro")]
+//! Core vertical-slice feature tests for quotes, work orders, checklists, and portal.
 
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -37,6 +38,7 @@ async fn quote_conversion_is_idempotent_and_completion_needs_checklist(app: Appl
         .await?
         .expect("quote stored");
     assert_eq!(quote.total_cents, 16 * 15000);
+    assert_eq!(quote.currency, "BRL");
     assert_eq!(quote.status, "draft");
 
     // Conversion before approval is refused.
@@ -67,9 +69,9 @@ async fn quote_conversion_is_idempotent_and_completion_needs_checklist(app: Appl
         .get()
         .await?;
     assert_eq!(orders.len(), 1);
-    let order = orders.into_iter().next().expect("work order");
+    let _order = orders.into_iter().next().expect("work order");
 
-    // Create an order with a pending required checklist: completion blocked.
+    // Create an order with a pending required checklist: completion blocked (`AC-FIELD-002`).
     app.post("/work-orders")
         .acting_as(&owner)
         .form([
@@ -104,6 +106,7 @@ async fn quote_conversion_is_idempotent_and_completion_needs_checklist(app: Appl
     for item in &items {
         app.post(format!("/checklist/{}/toggle", item.id))
             .acting_as(&owner)
+            .form([("completed", "true")])
             .await
             .assert_redirect();
     }
@@ -114,34 +117,40 @@ async fn quote_conversion_is_idempotent_and_completion_needs_checklist(app: Appl
         .assert_redirect();
     let done = WorkOrder::find(manual.id).await?.expect("order");
     assert_eq!(done.status, "completed");
+    assert!(done.completed_at.is_some());
 
-    let _ = order;
     Ok(())
 }
 
 #[laravel::test]
-async fn portal_token_only_opens_its_own_customer(app: Application) -> laravel::Result<()> {
+async fn portal_magic_link_only_opens_its_own_customer(app: Application) -> laravel::Result<()> {
     let (owner, customer, _org_id) = tenant_with_customer().await?;
 
-    // Issue a portal token through the staff endpoint; the redirect
-    // carries the plain token exactly once.
-    let response = app
-        .get(format!("/customers/{}/portal-token", customer.id))
+    let issued = app
+        .post(format!("/customers/{}/portal-token", customer.id))
         .acting_as(&owner)
         .await;
-    response.assert_redirect();
-    let location = response
-        .headers()
-        .get("location")
-        .expect("redirect location")
-        .to_str()
-        .unwrap_or_default()
-        .to_string();
-    let token = location.split("portal_token=").nth(1).unwrap_or_default().to_string();
-    assert!(!token.is_empty());
+    issued.assert_redirect();
 
-    app.get(format!("/portal/{token}")).await.assert_ok();
-    app.get("/portal/definitely-wrong-token").await.assert_not_found();
+    let mut magic_link = String::new();
+    app.get("/customers")
+        .acting_as(&owner)
+        .with_cookies_from(&issued)
+        .await
+        .assert_inertia()
+        .component("Crm/Customers")
+        .satisfies("portal_magic_link", |link: String| {
+            magic_link = link.clone();
+            link.starts_with("/portal/access/")
+        });
+
+    let redeemed = app.get(&magic_link).await;
+    redeemed.assert_redirect();
+
+    app.get("/portal").with_cookies_from(&redeemed).await.assert_ok();
+    app.get("/portal/access/definitely-wrong-token-12345678901234567890")
+        .await
+        .assert_not_found();
 
     Ok(())
 }

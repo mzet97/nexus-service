@@ -1,8 +1,8 @@
 name: Deploy to Google Cloud Run
 
-# Manual-first CD for SPEC-030: build -> push image -> migrations job ->
-# deploy revision -> smoke test. Automatic main-branch deploys stay OFF
-# until this pipeline is proven; enable by adding a push trigger later.
+# Manual-first CD (SPEC-036, SPEC-037 / FIND-017):
+# Uses dedicated Nexus Service service account and secrets — NEVER shared
+# with laravel-rust-saas-kit. Demo mode stays OFF by default in production.
 on:
     workflow_dispatch:
         inputs:
@@ -10,6 +10,10 @@ on:
                 description: 'Run database migrations before deploying'
                 type: boolean
                 default: true
+            demo_mode:
+                description: 'Enable isolated synthetic demo mode (never on production tenant DB)'
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -22,14 +26,17 @@ concurrency:
 env:
     SERVICE: nexus-service
     JOB: nexus-service-migrate
+    SERVICE_ACCOUNT: nexus-service-run
     IMAGE: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/apps/nexus-service
 
 jobs:
     deploy:
         name: Build, migrate, deploy, smoke test
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Authenticate to Google Cloud (OIDC, no JSON keys)
               uses: google-github-actions/auth@v2
@@ -55,15 +62,17 @@ jobs:
                       gcloud run jobs update "$JOB" \
                           --image "${IMAGE}:${GITHUB_SHA}" \
                           --region "${{ vars.GCP_REGION }}" \
-                          --command app --args=migrate,--force
+                          --service-account "${SERVICE_ACCOUNT}@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com" \
+                          --set-secrets "APP_KEY=nexus-app-key:latest,DATABASE_URL=nexus-database-url:latest" \
+                          --command /usr/local/bin/app --args=migrate,--force
                   else
                       gcloud run jobs create "$JOB" \
                           --image "${IMAGE}:${GITHUB_SHA}" \
                           --region "${{ vars.GCP_REGION }}" \
-                          --service-account "saas-kit-run@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com" \
-                          --set-secrets "APP_KEY=app-key:latest,DATABASE_URL=database-url:latest" \
+                          --service-account "${SERVICE_ACCOUNT}@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com" \
+                          --set-secrets "APP_KEY=nexus-app-key:latest,DATABASE_URL=nexus-database-url:latest" \
                           --set-env-vars "APP_ENV=production" \
-                          --command app --args=migrate,--force \
+                          --command /usr/local/bin/app --args=migrate,--force \
                           --max-retries 0 --task-timeout 600s
                   fi
 
@@ -72,25 +81,24 @@ jobs:
               run: gcloud run jobs execute "$JOB" --region "${{ vars.GCP_REGION }}" --wait
 
             - name: Deploy Cloud Run service
+              env:
+                  DEMO_MODE: ${{ inputs.demo_mode }}
               run: |
                   gcloud run deploy "$SERVICE" \
                       --image "${IMAGE}:${GITHUB_SHA}" \
                       --region "${{ vars.GCP_REGION }}" \
                       --platform managed \
                       --allow-unauthenticated \
-                      --service-account "saas-kit-run@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com" \
+                      --service-account "${SERVICE_ACCOUNT}@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com" \
                       --cpu 1 --memory 512Mi \
                       --min-instances 0 --max-instances 2 \
                       --concurrency 40 --timeout 60s \
                       --port 8080 \
-                      --set-env-vars "APP_ENV=production,APP_DEBUG=false,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=database,MAIL_MAILER=log" \
-                      --set-secrets "APP_KEY=app-key:latest,DATABASE_URL=database-url:latest,STRIPE_SECRET_KEY=stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=stripe-webhook-secret:latest"
+                      --set-env-vars "APP_ENV=production,APP_DEBUG=false,NEXUS_DEMO_MODE=${DEMO_MODE},SERVER_HOST=0.0.0.0,SERVER_PORT=8080,TRUSTED_PROXIES=*,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=database,MAIL_MAILER=log" \
+                      --set-secrets "APP_KEY=nexus-app-key:latest,DATABASE_URL=nexus-database-url:latest,STRIPE_SECRET_KEY=nexus-stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=nexus-stripe-webhook-secret:latest"
 
             - name: Point APP_URL at the public URL
               run: |
-                  # In production the framework only serves the APP_URL host
-                  # (TrustHosts), so the first revision must learn its own
-                  # run.app URL before smoke tests can pass.
                   URL=$(gcloud run services describe "$SERVICE" --region "${{ vars.GCP_REGION }}" --format="value(status.url)")
                   gcloud run services update "$SERVICE" \
                       --region "${{ vars.GCP_REGION }}" \
