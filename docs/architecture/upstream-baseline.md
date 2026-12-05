@@ -1,8 +1,9 @@
 # Upstream Baseline — `laravel-rust-saas-kit`
 
-- **Repositório upstream:** `https://github.com/mzet97/laravel-rust-saas-kit`
+- **Repositório upstream:** `https://github.com/mzet97/laravel-rust-saas-kit` (**100% Open Source — MIT License**, ADR-014 / PR `#26`)
 - **Release de referência original:** `v0.1.0+` (`laravel-rust 0.1.4`)
 - **Commit upstream inspecionado em R0:** `f7b41fabfb587d016b1f71f97d8b161f9fc2889a` (2026-12-04)
+- **PR upstream de endurecimento & migração MIT:** `mzet97/laravel-rust-saas-kit#26` (`ef0866a`, `0e964b0`, 2026-12-05)
 
 ## 1. Classificação de Arquivos
 
@@ -36,7 +37,8 @@
 |---|---|---|---|
 | Upstream `f7b41fa` → Nexus | `.github/workflows/security.yml` (Gitleaks, `cargo-deny`, Semgrep, Trivy, OSV, `actionlint`, `zizmor`, SBOM, SHA pinning) | Sincronizado em R0 | Já está no upstream |
 | Upstream `6fa4bfb` → Nexus | `Dockerfile` com runtime distroless | Sincronizado em R0 | Já está no upstream |
-| Nexus R0 → Upstream | `KIT-01` — SSRF IPv6 (`ULA`, `link-local`, `::ffff:`) em `src/support/webhooks.rs` | Corrigido em R0 | **Backport pendente** (aguarda autorização owner) |
-| Nexus R0 → Upstream | `KIT-02` — Idempotência/retry atômico em `src/http/handlers/stripe_webhooks.rs` | Corrigido em R0 | **Backport pendente** (aguarda autorização owner) |
-| Nexus R0 → Upstream | `KIT-05` — Escopo de tenant por `ApiKey` em `src/http/guards.rs` / `api_keys.rs` | Documentado / mitigado em R0 | **Backport pendente** (aguarda autorização owner) |
-| Nexus R0 → Upstream | `KIT-06` — `TRUSTED_PROXIES` configurável em `src/app.rs` | Corrigido em R0 | **Backport pendente** (aguarda autorização owner) |
+| Nexus R0 → Upstream | `KIT-01` — SSRF IPv6 (`ULA`, `link-local`, `::ffff:`) em `src/support/webhooks.rs` | Corrigido em R0 | Já mitigado no upstream |
+| Nexus R0 → Upstream | `KIT-02` — Idempotência/retry atômico em `src/http/handlers/stripe_webhooks.rs` | Corrigido em R0 | **Aplicado no upstream** (`PR #26` / `0e964b0`) |
+| Nexus R0 → Upstream | `KIT-05` — Escopo de tenant por `ApiKey` (`TenantContext::for_api_request`) | Documentado / mitigado em R0 | **Aplicado no upstream** (`PR #26` / `0e964b0`) |
+| Nexus R0 → Upstream | `KIT-06` — `TRUSTED_PROXIES` configurável em `src/app.rs` | Corrigido em R0 | **Aplicado no upstream** (`PR #26` / `0e964b0`) |
+| Upstream → Nexus | Migração para **MIT 100% Open Source** (sem cláusula de doação / Gumroad, ADR-014) | Registrado em docs | **Aplicado no upstream** (`PR #26` / `ef0866a`) |
