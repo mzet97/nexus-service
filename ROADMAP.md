@@ -1,20 +1,10 @@
-# Nexus Service — Roadmap
+# Nexus Service V2 — Roadmap de Recuperação (Brownfield SDD)
 
-- **M0 Foundation (current):** repo, constitution, integration, design
-  system spec, CRM vertical slice. Gate: compilable increment + tests.
-- **M1 Commercial MVP:** CRM full, proposals, work orders, scheduling,
-  technician PWA online, basic portal, PDF report, landing + demo.
-  Gate: register customer → approve proposal → execute service → report.
-- **M2 First Paying Customers:** platform subscriptions, contracts,
-  assets + QR, preventive maintenance (Workflow B), notifications,
-  basic finance, Merchant Billing (Asaas sandbox, separate context).
-- **M3 Operational Management:** inventory, procurement, SLA,
-  dashboards, realtime, PWA offline sync.
-- **M4 Business Automation:** visual workflow editor (React Flow),
-  configurable automations, public API, WhatsApp integrations.
-- **M5 AI and Intelligence:** AI assistant with typed tools, streaming,
-  quote drafts, per-tenant AI cost control.
-- **M6 Expansion and Hardening:** benchmarks, long-running tests,
-  backup/restore drills, i18n expansion, new segments.
-
-Commercial validation starts at M1, not M6.
+- **R0 — Audit & Security Recovery (`VERIFIED`):** auditoria brownfield, preservação de dados/branch, tokens CSPRNG + sessões isoladas do portal (`FIND-001`), RBAC tipado + isolamento de técnico (`FIND-002`, `FIND-003`), atomicidade `Quote -> WorkOrder` + FKs + `CHECK` + checklist idempotente (`FIND-004`..`FIND-006`, `FIND-020`), conta demo não privilegiada (`FIND-009`), sync upstream segurança + distroless + isolamento de secrets GCP (`FIND-013`, `FIND-017`..`FIND-019`), E2E Playwright verde (`FIND-011`).
+- **R1 — Product Experience (`VERIFIED`):** Design System normativo (`design-system/nexus-service/`), 5 superfícies independentes, navegação empresarial PT-BR (`FIND-010`), Dashboard operacional com `approved + converted` e Onboarding Empresarial (`FIND-016`), `MoneyInput` em R$, landing comercial honesta e validação visual em 5 viewports.
+- **R2 — Commercial Core (`PLANNED`):** CRM completo (PF/PJ, validação CPF/CNPJ, edição, arquivamento, detalhe em abas, paginação server-side, CSV), Catálogo (`Product`/`Service`/`PriceList`), Pipeline Kanban (Leads/Oportunidades), Orçamentos multi-item com revisões imutáveis e geração real de PDF em Rust (`FIND-007`, `FIND-015`).
+- **R3 — Field Operations (`SPECIFIED`):** Agenda & Despacho (diário/semanal/mensal, detecção de conflitos, UTC+IANA completo — `FIND-014`), Templates de serviço versionados, Evidências em storage persistente (S3/GCS), PWA real (Manifest + Service Worker + ícones — `FIND-008`), Relatórios PDF persistidos (`FIND-015`) e Portal autenticado completo.
+- **R4 — Recurring Operations (`SPECIFIED`):** Equipamentos/Ativos + QR autorizado, Contratos, Service Desk + SLA, Manutenção Preventiva com Durable Workflows + worker Cloud Run (ADR-014).
+- **R5 — Financial & Inventory Operations (`SPECIFIED`):** Estoque operacional com ledger e reservas concorrentes (`FOR UPDATE`), Compras, Financeiro operacional, separação estrita Platform Billing (Stripe) vs. Merchant Billing (Asaas sandbox: Pix/Boleto/Webhooks/Reconciliação).
+- **R6 — Automation & AI (`SPECIFIED`):** 6 workflows empresariais predefinidos, Editor visual (React Flow), Nexus Copilot com tool calling tipado obedecendo RBAC/tenant/quotas, Offline Sync (IndexedDB + outbox idempotente).
+- **R7 — Commercial Release (`SPECIFIED`):** Hardening final, benchmarks k6 dedicados ao Nexus, backup/restore drills, revisão de custos Cloud Run/Neon, dataset demo completo isolado e release candidate.

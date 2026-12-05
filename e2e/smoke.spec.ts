@@ -1,88 +1,127 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8000';
 
-test('landing, features and docs render', async ({ page }) => {
+test('marketing landing renders Nexus B2B PT-BR content cleanly', async ({ page }) => {
     await page.goto(BASE + '/');
-    await expect(page.getByText('Ship your SaaS in Rust')).toBeVisible();
-    await expect(page.getByText('Fair-code pricing, in plain math')).toBeVisible();
-
-    await page.goto(BASE + '/features');
-    await expect(page.getByText('Every framework capability, mapped')).toBeVisible();
-
-    await page.goto(BASE + '/docs/billing-and-plans');
-    await expect(page.getByRole('heading', { name: 'Billing, Plans & Subscriptions' })).toBeVisible();
-
-    // Tutorial walks end-to-end through the pager, Next.js-docs style.
-    await page.goto(BASE + '/docs/getting-started');
-    await expect(page.getByRole('heading', { name: 'How to use these docs' })).toBeVisible();
-    await page
-        .getByRole('link', { name: /Tutorial: Your First App/ })
-        .last()
-        .click();
-    await expect(page.getByRole('heading', { name: 'Tutorial: Your First App' })).toBeVisible();
-    await page
-        .getByRole('link', { name: /Tutorial: Team & Billing/ })
-        .last()
-        .click();
-    await expect(page.getByRole('heading', { name: 'Tutorial: Team & Billing' })).toBeVisible();
-
-    // Next.js-style code examples: real file label + working Copy button.
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.goto(BASE + '/docs/workflows-and-queues');
-    await expect(page.getByText('src/workflows/onboard_user.rs')).toBeVisible();
-    await page.getByRole('button', { name: 'Copy code from src/workflows/onboard_user.rs' }).click();
-    await expect(page.getByRole('button', { name: 'Copy code from src/workflows/onboard_user.rs' })).toHaveText(
-        'Copied',
-    );
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Gerencie clientes, orçamentos e equipes');
+    await expect(page.getByText('Recursos disponíveis hoje na plataforma')).toBeVisible();
+    await expect(page.getByText('Planos de referência')).toBeVisible();
 });
 
-test('register, dashboard and project creation flow', async ({ page }) => {
-    const email = `e2e-${Date.now()}@example.com`;
+test('business manager full journey: register -> customer -> quote -> portal approval -> work order -> field completion', async ({
+    page,
+    browser,
+}) => {
+    const email = `e2e-nexus-${Date.now()}@example.com`;
 
+    // 1. Register new tenant company owner
     await page.goto(BASE + '/register');
-    await page.getByLabel('Name').fill('E2E User');
+    await page.getByLabel('Name').fill('Gestor E2E');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
     await page.getByLabel('Confirm password').fill('correct-horse-battery');
     await page.getByRole('button', { name: 'Create account' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Painel operacional' })).toBeVisible();
 
-    await page.goto(BASE + '/projects');
-    await page.getByPlaceholder('New project name').fill('E2E Project');
-    await page.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByText('E2E Project')).toBeVisible();
+    // 2. Create customer in CRM
+    await page.getByRole('link', { name: 'Clientes' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Clientes (CRM)' })).toBeVisible();
+    await page.getByLabel('Nome ou razão social').fill('Condomínio E2E Segurança');
+    await page.getByRole('button', { name: 'Cadastrar cliente' }).click();
+    await expect(page.getByText('Condomínio E2E Segurança')).toBeVisible();
+
+    // 3. Create draft quote in Reais (MoneyInput) and send to customer
+    await page.getByRole('link', { name: 'Orçamentos' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Orçamentos e propostas' })).toBeVisible();
+    await page.getByLabel('Título da proposta').fill('Instalação 8 câmeras IP E2E');
+    await page.getByLabel('Descrição do serviço / equipamento').fill('Câmera IP + configuração NVR');
+    await page.getByLabel('Quantidade').fill('8');
+    await page.getByLabel('Valor unitário (R$)').fill('250,00');
+    await page.getByRole('button', { name: 'Criar rascunho' }).click();
+    await expect(page.getByText('Instalação 8 câmeras IP E2E')).toBeVisible();
+    await expect(page.getByText(/R\$\s*2\.000,00/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Enviar ao cliente' }).first().click();
+    await expect(page.getByText('Enviada')).toBeVisible();
+
+    // 4. Issue secure one-time portal magic link via POST (never in URL query string)
+    await page.getByRole('link', { name: 'Clientes' }).first().click();
+    await page.getByRole('button', { name: 'Gerar acesso ao portal' }).first().click();
+    await expect(page.getByText('Link único de acesso ao Portal do Cliente gerado')).toBeVisible();
+    expect(page.url()).not.toContain('portal_token');
+    const magicPath = (await page.locator('code').first().textContent())?.trim() ?? '';
+    expect(magicPath).toMatch(/^\/portal\/access\/.{48,}/);
+
+    // 5. External customer opens magic link in an isolated browser context, approves quote, and logs out
+    const portalContext = await browser.newContext();
+    const portalPage = await portalContext.newPage();
+    await portalPage.goto(BASE + magicPath);
+    await expect(portalPage).toHaveURL(BASE + '/portal');
+    await expect(portalPage.getByText('Olá, Condomínio E2E Segurança')).toBeVisible();
+    await expect(portalPage.getByText('Instalação 8 câmeras IP E2E')).toBeVisible();
+    await portalPage.getByRole('button', { name: 'Aprovar proposta' }).click();
+    await expect(portalPage.getByText('Aprovada')).toBeVisible();
+    await portalPage.getByRole('button', { name: 'Encerrar sessão' }).click();
+    await portalContext.close();
+
+    // 6. Manager converts approved quote into a work order and verifies dashboard metric includes converted value
+    await page.getByRole('link', { name: 'Orçamentos' }).first().click();
+    await page.getByRole('button', { name: 'Converter em OS' }).first().click();
+    await expect(page).toHaveURL(BASE + '/work-orders');
+    await expect(page.getByText('Instalação 8 câmeras IP E2E')).toBeVisible();
+
+    // 7. Create a work order with checklist template and complete it from the Field view
+    await page.getByLabel('Título do atendimento').fill('Preventiva CFTV Campo E2E');
+    await page.getByLabel('Checklist padrão').selectOption('generic');
+    await page.getByRole('button', { name: 'Criar ordem de serviço' }).click();
+    await expect(page.getByText('Preventiva CFTV Campo E2E')).toBeVisible();
+
+    await page.goto(BASE + '/field');
+    await expect(page.getByRole('heading', { name: 'Atendimentos em campo' })).toBeVisible();
+    const card = page.locator('article', { hasText: 'Preventiva CFTV Campo E2E' });
+    await card.getByRole('button', { name: 'Iniciar atendimento' }).click();
+    await expect(card.getByText('Em execução')).toBeVisible();
+    await expect(card.getByRole('button', { name: /Concluir OS \(2 itens obrigatórios/ })).toBeDisabled();
+
+    // Check both required items and complete
+    await card.getByRole('button', { name: /Service performed/ }).click();
+    await card.getByRole('button', { name: /Customer approval collected/ }).click();
+    await card.getByPlaceholder('Resumo técnico do atendimento (opcional)').fill('Equipamentos revisados em campo.');
+    await card.getByRole('button', { name: 'Concluir ordem de serviço' }).click();
+
+    // 8. Dashboard reflects live approved + converted value and completed job
+    await page.goto(BASE + '/dashboard');
+    await expect(
+        page.getByRole('region', { name: 'Indicadores operacionais' }).getByText(/R\$\s*2\.000,00/),
+    ).toBeVisible();
 });
 
-test('app shell navigates billing, files and settings', async ({ page }) => {
-    const email = `e2e-app-${Date.now()}@example.com`;
-
+test('backoffice navigation hides developer tools behind advanced settings and keeps /admin isolated', async ({
+    page,
+}) => {
+    const email = `e2e-nav-${Date.now()}@example.com`;
     await page.goto(BASE + '/register');
-    await page.getByLabel('Name').fill('App User');
+    await page.getByLabel('Name').fill('Nav User');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
     await page.getByLabel('Confirm password').fill('correct-horse-battery');
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Billing & Usage' }).click();
-    await expect(page.getByRole('heading', { name: 'Billing & Usage' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Painel operacional' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Files' }).click();
-    await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible();
+    // Primary sidebar does NOT expose Projects, AI Playground, or Platform Admin
+    const sidebar = page.locator('aside');
+    await expect(sidebar.getByText('Projects')).toHaveCount(0);
+    await expect(sidebar.getByText('AI Playground')).toHaveCount(0);
+    await expect(sidebar.getByText('Platform Admin')).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Workflows' }).click();
-    await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
+    // Advanced integrations toggle reveals API Keys & Webhooks on demand
+    await sidebar.getByRole('button', { name: 'Integrações técnicas' }).click();
+    await expect(sidebar.getByRole('link', { name: 'Chaves de API' })).toBeVisible();
 
-    // Command palette opens with Ctrl+K and searches tenant data.
-    await page.keyboard.press('Control+k');
-    await expect(page.getByPlaceholder('Search projects, files, organizations…')).toBeVisible();
-    await page.keyboard.press('Escape');
-
-    await page.getByRole('link', { name: 'API Keys' }).click();
-    await expect(page.getByRole('heading', { name: 'API Keys' })).toBeVisible();
-    await page.getByPlaceholder('Key name (e.g. CI)').fill('e2e-key');
-    await page.getByRole('button', { name: 'Create key' }).click();
-    await expect(page.getByText('API key created')).toBeVisible();
+    // Non-admin user receives 404 on /admin
+    const adminResponse = await page.goto(BASE + '/admin');
+    expect(adminResponse?.status()).toBe(404);
 });

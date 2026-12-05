@@ -1,12 +1,17 @@
 import { Form, Link } from '@inertiajs/react';
+import { FileText, Plus, RotateCcw, Smartphone } from 'lucide-react';
 
-import AppLayout from '../../layouts/AppLayout';
+import { EmptyState } from '../../components/nexus/EmptyState';
+import { PageHeader } from '../../components/nexus/PageHeader';
+import { StatusBadge } from '../../components/nexus/StatusBadge';
+import BackofficeLayout from '../../layouts/BackofficeLayout';
 
 interface ChecklistItem {
     id: number;
     label: string;
     required: boolean;
     done: boolean;
+    version: number;
 }
 
 interface Order {
@@ -15,94 +20,264 @@ interface Order {
     title: string;
     status: string;
     scheduled_for: string | null;
+    timezone?: string;
     report: string | null;
     checklist: ChecklistItem[];
 }
 
+interface Customer {
+    id: number;
+    name: string;
+}
+
 interface Props {
     orders: Order[];
+    customers?: Customer[];
+    can_reopen?: boolean;
     organization: { name: string };
 }
 
-export default function WorkOrders({ orders, organization }: Props) {
-    return (
-        <AppLayout>
-            <div className="mx-auto max-w-3xl px-6 py-10">
-                <header className="flex items-start justify-between">
-                    <div>
-                        <h1 className="text-2xl font-semibold tracking-tight">Work Orders</h1>
-                        <p className="text-sm text-zinc-500">
-                            {organization.name} · Completion is blocked while required checklist items are pending.
-                        </p>
-                    </div>
-                    <Link href="/field" className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white">
-                        Open field view (PWA)
-                    </Link>
-                </header>
+const TRANSITION_LABELS: Record<string, string> = {
+    in_progress: 'Iniciar execução',
+    paused: 'Pausar',
+    awaiting_parts: 'Aguardando peças',
+    completed: 'Concluir OS',
+    canceled: 'Cancelar',
+};
 
-                {orders.length === 0 ? (
-                    <p className="mt-10 rounded-xl border border-dashed border-zinc-200 p-8 text-center text-sm text-zinc-400 dark:border-zinc-800">
-                        No work orders yet. Convert an approved quote, or create one from the field view.
-                    </p>
-                ) : (
-                    <ul className="mt-8 space-y-4">
-                        {orders.map((order) => (
-                            <li key={order.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="font-medium">{order.title}</span>
-                                    <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-900">
-                                        {order.status}
-                                        {order.scheduled_for ? ` · ${order.scheduled_for}` : ''}
-                                    </span>
-                                </div>
-                                {order.checklist.length > 0 && (
-                                    <ul className="mt-3 space-y-1">
-                                        {order.checklist.map((item) => (
-                                            <li key={item.id} className="flex items-center gap-2 text-sm">
-                                                <Form method="post" action={`/checklist/${item.id}/toggle`}>
-                                                    <button
-                                                        aria-label={`Toggle ${item.label}`}
-                                                        className={`flex h-5 w-5 items-center justify-center rounded border text-xs ${
-                                                            item.done
-                                                                ? 'border-emerald-500 bg-emerald-500 text-white'
-                                                                : 'border-zinc-300 dark:border-zinc-700'
-                                                        }`}
-                                                    >
-                                                        {item.done ? '✓' : ''}
-                                                    </button>
-                                                </Form>
-                                                <span className={item.done ? 'text-zinc-400 line-through' : ''}>
-                                                    {item.label}
-                                                    {item.required ? ' *' : ''}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                                {order.status !== 'completed' && order.status !== 'canceled' && (
-                                    <div className="mt-3 flex flex-wrap gap-2">
-                                        {['in_progress', 'paused', 'awaiting_parts', 'completed', 'canceled'].map(
-                                            (to) => (
-                                                <Form
-                                                    key={to}
-                                                    method="post"
-                                                    action={`/work-orders/${order.id}/transition`}
-                                                >
-                                                    <input type="hidden" name="to" value={to} />
-                                                    <button className="rounded-md border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-800">
-                                                        {to}
-                                                    </button>
-                                                </Form>
-                                            ),
-                                        )}
-                                    </div>
-                                )}
-                                {order.report && <p className="mt-2 text-xs text-zinc-500">Report: {order.report}</p>}
-                            </li>
-                        ))}
-                    </ul>
+export default function WorkOrders({ orders, customers = [], can_reopen = false, organization }: Props) {
+    const customerMap = new Map(customers.map((c) => [c.id, c.name]));
+
+    return (
+        <BackofficeLayout>
+            <div className="mx-auto max-w-5xl px-6 py-8">
+                <PageHeader
+                    title="Ordens de serviço"
+                    subtitle={`${organization.name} · A conclusão é bloqueada pelo backend enquanto houver item obrigatório pendente no checklist.`}
+                    actions={
+                        <Link
+                            href="/field"
+                            className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-violet-500"
+                        >
+                            <Smartphone className="h-4 w-4" />
+                            Abrir visão de campo
+                        </Link>
+                    }
+                />
+
+                {customers.length > 0 && (
+                    <section className="mt-6 rounded-xl border border-[#26264A] bg-[#121226] p-5">
+                        <h2 className="text-sm font-semibold text-white">Abrir ordem de serviço avulsa</h2>
+                        <Form
+                            method="post"
+                            action="/work-orders"
+                            className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        >
+                            <div>
+                                <label className="mb-1 block text-xs text-slate-400" htmlFor="wo_customer_id">
+                                    Cliente
+                                </label>
+                                <select
+                                    id="wo_customer_id"
+                                    name="customer_id"
+                                    required
+                                    className="w-full rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-2 text-sm text-white"
+                                >
+                                    {customers.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-xs text-slate-400" htmlFor="wo_title">
+                                    Título do atendimento
+                                </label>
+                                <input
+                                    id="wo_title"
+                                    name="title"
+                                    required
+                                    placeholder="Ex.: Manutenção preventiva CFTV"
+                                    className="w-full rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                />
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-xs text-slate-400" htmlFor="wo_template">
+                                    Checklist padrão
+                                </label>
+                                <select
+                                    id="wo_template"
+                                    name="template"
+                                    className="w-full rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-2 text-sm text-white"
+                                >
+                                    <option value="cctv_install">Instalação CFTV</option>
+                                    <option value="cctv_maintenance">Manutenção CFTV</option>
+                                    <option value="network_install">Instalação de Rede</option>
+                                    <option value="generic">Atendimento Geral</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-xs text-slate-400" htmlFor="wo_scheduled">
+                                    Data prevista
+                                </label>
+                                <input
+                                    id="wo_scheduled"
+                                    name="scheduled_for"
+                                    type="date"
+                                    className="w-full rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-2 text-sm text-white"
+                                />
+                            </div>
+                            <div className="sm:col-span-2 lg:col-span-4">
+                                <button className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-500">
+                                    <Plus className="h-4 w-4" />
+                                    Criar ordem de serviço
+                                </button>
+                            </div>
+                        </Form>
+                    </section>
                 )}
+
+                <section className="mt-8">
+                    {orders.length === 0 ? (
+                        <EmptyState
+                            title="Nenhuma ordem de serviço cadastrada"
+                            description="Converta um orçamento aprovado ou abra uma nova OS acima."
+                        />
+                    ) : (
+                        <ul className="space-y-4">
+                            {orders.map((order) => {
+                                const isTerminal = order.status === 'completed' || order.status === 'canceled';
+                                const pendingRequired = order.checklist.filter((i) => i.required && !i.done).length;
+                                return (
+                                    <li key={order.id} className="rounded-xl border border-[#26264A] bg-[#121226] p-5">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
+                                            <div>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="font-semibold text-white">{order.title}</span>
+                                                    <StatusBadge status={order.status} />
+                                                </div>
+                                                <p className="mt-1 text-xs text-slate-400">
+                                                    {customerMap.get(order.customer_id) ??
+                                                        `Cliente #${order.customer_id}`}
+                                                    {order.scheduled_for ? ` · Prevista: ${order.scheduled_for}` : ''}
+                                                    {order.timezone ? ` (${order.timezone})` : ''}
+                                                </p>
+                                            </div>
+                                            <Link
+                                                href={`/work-orders/${order.id}/report`}
+                                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#26264A] bg-[#0B0B1A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/50"
+                                            >
+                                                <FileText className="h-3.5 w-3.5" />
+                                                Relatório imprimível
+                                            </Link>
+                                        </div>
+
+                                        {order.checklist.length > 0 && (
+                                            <ul className="mt-4 space-y-1.5 border-t border-[#26264A] pt-3">
+                                                {order.checklist.map((item) => (
+                                                    <li key={item.id} className="flex items-center gap-2.5 text-sm">
+                                                        <Form method="post" action={`/checklist/${item.id}/toggle`}>
+                                                            <input
+                                                                type="hidden"
+                                                                name="completed"
+                                                                value={item.done ? 'false' : 'true'}
+                                                            />
+                                                            <input
+                                                                type="hidden"
+                                                                name="expected_version"
+                                                                value={item.version}
+                                                            />
+                                                            <input
+                                                                type="hidden"
+                                                                name="operation_id"
+                                                                value={`wo-${order.id}-item-${item.id}-v${item.version}`}
+                                                            />
+                                                            <button
+                                                                disabled={isTerminal}
+                                                                aria-label={`Marcar ${item.label}`}
+                                                                className={`flex h-5 w-5 items-center justify-center rounded border text-xs disabled:opacity-40 ${
+                                                                    item.done
+                                                                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                                                                        : 'border-slate-600 bg-[#0B0B1A]'
+                                                                }`}
+                                                            >
+                                                                {item.done ? '✓' : ''}
+                                                            </button>
+                                                        </Form>
+                                                        <span
+                                                            className={
+                                                                item.done
+                                                                    ? 'text-slate-500 line-through'
+                                                                    : 'text-slate-200'
+                                                            }
+                                                        >
+                                                            {item.label}
+                                                            {item.required ? ' *' : ''}
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+
+                                        {!isTerminal && (
+                                            <div className="mt-4 flex flex-wrap gap-2">
+                                                {[
+                                                    'in_progress',
+                                                    'paused',
+                                                    'awaiting_parts',
+                                                    'completed',
+                                                    'canceled',
+                                                ].map((to) => {
+                                                    const blockedComplete = to === 'completed' && pendingRequired > 0;
+                                                    return (
+                                                        <Form
+                                                            key={to}
+                                                            method="post"
+                                                            action={`/work-orders/${order.id}/transition`}
+                                                        >
+                                                            <input type="hidden" name="to" value={to} />
+                                                            <button
+                                                                disabled={blockedComplete}
+                                                                className={`rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 ${
+                                                                    to === 'completed'
+                                                                        ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                                                        : 'border border-[#26264A] bg-[#0B0B1A] text-slate-200 hover:border-violet-500/50'
+                                                                }`}
+                                                            >
+                                                                {TRANSITION_LABELS[to] ?? to}
+                                                            </button>
+                                                        </Form>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {isTerminal && can_reopen && (
+                                            <div className="mt-4">
+                                                <Form method="post" action={`/work-orders/${order.id}/transition`}>
+                                                    <input type="hidden" name="to" value="in_progress" />
+                                                    <button className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20">
+                                                        <RotateCcw className="h-3.5 w-3.5" />
+                                                        Reabrir ordem (autorizado)
+                                                    </button>
+                                                </Form>
+                                            </div>
+                                        )}
+
+                                        {order.report && (
+                                            <p className="mt-3 rounded-lg bg-[#0B0B1A] p-3 text-xs text-slate-300">
+                                                <strong className="text-slate-100">Relatório técnico:</strong>{' '}
+                                                {order.report}
+                                            </p>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </section>
             </div>
-        </AppLayout>
+        </BackofficeLayout>
     );
 }

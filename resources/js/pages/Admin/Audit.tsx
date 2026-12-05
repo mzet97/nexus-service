@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { t, type Locale } from '../../i18n';
+import PlatformConsoleLayout from '../../layouts/PlatformConsoleLayout';
 
 interface AuditEntry {
     id: number;
@@ -16,35 +17,35 @@ interface Props {
     locale?: Locale;
 }
 
-export default function Audit({ logs, locale = 'en-US' }: Props) {
+export default function Audit({ logs, locale = 'pt-BR' }: Props) {
     return (
-        <div className="mx-auto min-h-screen max-w-3xl px-6 py-10">
+        <PlatformConsoleLayout>
             <header className="flex items-center justify-between">
-                <h1 className="text-2xl font-semibold tracking-tight">{t(locale, 'auditLogs')}</h1>
-                <Link href="/admin" className="text-sm text-zinc-500 hover:underline">
+                <h1 className="text-2xl font-semibold tracking-tight text-white">{t(locale, 'auditLogs')}</h1>
+                <Link href="/admin" className="text-sm text-amber-300 hover:underline">
                     ← {t(locale, 'platformAdmin')}
                 </Link>
             </header>
 
             {logs.length === 0 ? (
-                <p className="mt-8 text-sm text-zinc-400">{t(locale, 'noAudit')}</p>
+                <p className="mt-8 text-sm text-slate-400">{t(locale, 'noAudit')}</p>
             ) : (
-                <ul className="mt-8 divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
+                <ul className="mt-8 divide-y divide-slate-800 text-sm">
                     {logs.map((entry) => (
-                        <li key={entry.id} className="flex justify-between py-2">
-                            <span>
+                        <li key={entry.id} className="flex justify-between py-2.5">
+                            <span className="text-slate-200">
                                 {entry.action}{' '}
-                                <span className="text-zinc-400">
+                                <span className="text-slate-400">
                                     ({entry.resource_type} #{entry.resource_id ?? '—'})
                                 </span>
                             </span>
-                            <span className="text-zinc-400">
+                            <span className="text-slate-400">
                                 org {entry.organization_id ?? '—'} · user {entry.user_id ?? '—'}
                             </span>
                         </li>
                     ))}
                 </ul>
             )}
-        </div>
+        </PlatformConsoleLayout>
     );
 }

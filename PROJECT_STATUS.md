@@ -1,52 +1,40 @@
 # Nexus Service — Project Status
 
-- **Milestone:** M1 — Commercial MVP (in progress; M0 gate passed: compilable increment, CI green)
-- **Foundation:** Laravel Rust SaaS Kit (own repo, release v0.1.0+),
-  `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
-- **This repo:** `mzet97/nexus-service` (local: `Nexus Service/`)
-- **Public demo:** https://nexus-service-owd2wt6pnq-uc.a.run.app (Cloud Run, independent service; login demo@example.com — switch the organization to "Nexus Demo — Segurança Eletrônica (dados demo)" for the labeled demo data)
+- **Programa ativo:** Nexus Service V2 — Brownfield SDD Recovery (`refactor/nexus-v2-recovery`)
+- **Milestone atual:** **R0 (Audit & Security Recovery) VERIFIED** · **R1 (Product Experience & 5 Surfaces) VERIFIED** · Próximo: **R2 (Commercial Core)**
+- **Fundação:** Laravel Rust SaaS Kit (upstream sincronizado `f7b41fa`, 2026-12-04), `laravel-rust 0.1.4`, Rust 1.99.1, Node 24
+- **Repositório:** `mzet97/nexus-service` (local: `Nexus Service/`)
+- **Deploy público anterior:** `https://nexus-service-owd2wt6pnq-uc.a.run.app` (pendente de rotação de segredos dedicados `nexus-service-*` e aprovação explícita do proprietário antes de novo deploy)
 
-## Verified today (2026-12-04)
+## Evidências Verificadas (2026-12-04)
 
-- Repository created from the kit's tracked sources; package renamed
-  `nexus-service`; lockfile regenerated.
-- Constitution (12 principles), product vision, SaaS Kit integration
-  spec (with the honest carried-over gaps), design system spec from the
-  approved reference images, 30 spec directories (scope level beyond
-  the current milestone, per Progressive SDD).
-- Design tokens from SPEC-002 applied (violet accent, Nexus branding in the shell).
-- First vertical slice: **CRM Customers** — migration 000022, typed
-  model, tenant-scoped handler with RBAC + audit, React page in the app
-  shell, cross-tenant test green. Full suite: **98 tests passing**
-  (97 kit + 1 CRM), frontend build and lint/types clean.
+### Separação Honesta da Cobertura de Testes
+- **Foundation tests (herdados do Kit):** 97 passando (Pro) / 22 passando (Community)
+- **Nexus domain, security & concurrency tests:** 16 testes novos/ampliados (`tests/portal_security.rs`, `tests/field_authorization.rs`, `tests/concurrency_integrity.rs`, `tests/quotes_work_orders.rs`, `tests/customers.rs`, + unitários de `authorization`, `nexus_domain`, `webhooks` IPv6)
+- **Total Rust:** **113 passed** (Pro, 40 suites) + **22 passed** (Community, 40 suites), `cargo clippy --all-targets -- -D warnings` limpo, 100% rustdoc (`128 files`)
+- **Frontend:** `tsc --noEmit` limpo, `vp check` (0 errors, 0 warnings), `vp build` limpo
+- **E2E Playwright:** **3/3 jornadas reais passando** (landing B2B PT-BR, fluxo completo cadastro → cliente → orçamento R$ → magic link portal → aprovação → conversão OS → execução campo com checklist → KPI dashboard, isolamento de navegação e `/admin` 404)
+- **Validação Visual:** 5 viewports (`1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800`), zero overflow horizontal, screenshots salvos em `docs/screenshots/{desktop,mobile,portal,technician}/`
 
-## M1 progress (2026-12-04)
+### Entregas R0 (`VERIFIED`)
+- `FIND-001`: Portal com CSPRNG `laravel::str::random(48)`, `POST` transacional, flash de leitura única sem query string, magic link de uso único (15 min) trocado por `PortalSession` (`HttpOnly` cookie), `Throttle` + `Referrer-Policy: no-referrer`.
+- `FIND-002` & `FIND-003`: RBAC tipado (`Role`/`Permission` em `src/support/authorization.rs`), `TenantContext::active_for_write`, filtro estrito por técnico atribuído em `/field`, `/report`, `transition` e checklist, bloqueio em OS concluída sem `FieldOrdersReopen`.
+- `FIND-004`, `FIND-005`, `FIND-006`, `FIND-014`, `FIND-020`: Migrations *forward-only* `000024` e `000025` (FKs, `UNIQUE(quote_id)`, `CHECK`, `currency`, `version`, `scheduled_start_at`/`scheduled_end_at` UTC + `timezone` IANA); conversão atômica com `lock_for_update()`; checklist idempotente (`completed`, `expected_version`, `operation_id`); eliminação de N+1; preservação de `report`; `checked_mul`.
+- `FIND-009` & `FIND-017`: `demo@example.com` sem `is_platform_admin`, guarda `APP_ENV`/`NEXUS_DEMO_MODE`, `deploy-google-cloud.yml` isolado para secrets/SA `nexus-service-*`, ADR-014 de execução assíncrona no Cloud Run.
+- `FIND-013`, `FIND-018`, `FIND-019`: Sync upstream (`security.yml` completo, `deny.toml`, `check-security-exceptions.py`, `.security-advisories.toml`, `gitleaks-fixture.sh`, `Dockerfile` distroless, SHA pinning), SSRF IPv6 fechado, Stripe webhook retry transacional, `TRUSTED_PROXIES` configurável, `Throttle` nas rotas sensíveis.
 
-- Quotes with explicit state machine, server-computed totals in cents,
-  and **idempotent conversion** to work orders (tested: converting
-  twice yields exactly one work order).
-- Work orders with checklist templates (CCTV install/maintenance,
-  network, generic); **completion is blocked while required checklist
-  items are pending** (tested end-to-end).
-- Technician field view `/field`: light, mobile-first, deliberately
-  unlike the dark admin (SPEC-002), with checklist toggles and gated
-  completion. Online only — offline sync is SPEC-018.
-- Customer portal `/portal/<token>`: hashed single-customer token
-  (shown once, rotatable), customers approve/reject sent quotes and
-  track work orders. Wrong tokens are 404 (tested).
-- Suite: **100 tests passing**; screens verified in a real browser.
+### Entregas R1 (`VERIFIED`)
+- `design-system/nexus-service/{MASTER,tokens,components,patterns,accessibility,pages}.md`
+- 5 superfícies independentes (`Welcome`, `BackofficeLayout`, `TechnicianLayout`, `PortalLayout`, `PlatformConsoleLayout`)
+- Navegação empresarial em PT-BR sem itens de dev no menu principal (`FIND-010`)
+- Dashboard operacional com `approved + converted`, `tokio::try_join!` e Onboarding Empresarial (`FIND-016`)
+- `MoneyInput` em R$ (`FIND-007` parcial R1) e landing comercial 100% honesta sem promessas falsas (`FIND-008`, Princípio XV)
 
-## Next
+## Próximo Marco (R2 — Commercial Core)
+- CRM completo paginado (edição, arquivamento, validação CPF/CNPJ, detalhe em abas, CSV).
+- Catálogo de produtos/serviços e Pipeline comercial (Leads/Oportunidades).
+- Orçamentos multi-item com descontos, revisões imutáveis e geração real de PDF em Rust (`FIND-015`).
 
-CRM pipeline (leads/opportunities), Nexus marketing landing, M2
-(contracts, assets + QR, preventive maintenance Workflow B, platform
-subscriptions, Merchant Billing Asaas sandbox). The main site's demo
-redirect to this demo is implemented in the kit repo and deploys
-through the kit's own (separately owned) pipeline.
-
-## Blockers / honesty
-
-- Nothing VERIFIED beyond the CRM slice above; every other module is
-  NOT_STARTED/SPECIFIED per its spec file.
-- Carried-over kit limitations are listed in
-  `specs/001-saas-kit-integration/spec.md`.
+## Limitações Honestas / Pendentes
+- Consulte `docs/known-limitations.md` e `docs/audit/recovery-matrix.md`.
+- Deploy público permanece sob controle manual do proprietário (requer criação/rotação de secrets `nexus-*` no GCP Secret Manager antes do próximo deploy).

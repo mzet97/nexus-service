@@ -1,9 +1,16 @@
 import { Form } from '@inertiajs/react';
+import { Check, ClipboardList, FileSpreadsheet, X } from 'lucide-react';
+
+import { EmptyState } from '../../components/nexus/EmptyState';
+import { formatMoney } from '../../components/nexus/MoneyInput';
+import { StatusBadge } from '../../components/nexus/StatusBadge';
+import PortalLayout from '../../layouts/PortalLayout';
 
 interface Quote {
     id: number;
     title: string;
     status: string;
+    currency?: string;
     total_cents: number;
 }
 
@@ -12,61 +19,63 @@ interface Order {
     title: string;
     status: string;
     scheduled_for: string | null;
+    timezone?: string;
 }
 
 interface Props {
     customer: { name: string };
-    token: string;
     quotes: Quote[];
     orders: Order[];
 }
 
-const money = (cents: number) =>
-    new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
-
-/** Customer portal (SPEC-016 slice): light, self-service, one customer
- * only — reached through a hashed token, never a guessable id. */
-export default function PortalShow({ customer, token, quotes, orders }: Props) {
+/**
+ * Surface D — Customer Portal (SPEC-016 / SPEC-032):
+ * Authenticated exclusively via the isolated `HttpOnly` PortalSession cookie
+ * (no secrets in URLs or form actions).
+ */
+export default function PortalShow({ customer, quotes, orders }: Props) {
     return (
-        <div className="min-h-screen bg-zinc-100 font-sans text-zinc-900 antialiased">
-            <header className="border-b border-zinc-200 bg-white px-4 py-4">
-                <div className="mx-auto max-w-3xl">
-                    <p className="text-xs font-medium tracking-wide text-blue-600 uppercase">Customer portal</p>
-                    <h1 className="text-xl font-semibold">Hello, {customer.name}</h1>
-                    <p className="text-sm text-zinc-500">Your proposals and service orders, in one place.</p>
-                </div>
-            </header>
-
-            <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-                <section>
-                    <h2 className="font-semibold">Proposals</h2>
+        <PortalLayout customerName={customer.name}>
+            <section>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                    <FileSpreadsheet className="h-4 w-4 text-blue-700" />
+                    Propostas comerciais
+                </h2>
+                <div className="mt-3">
                     {quotes.length === 0 ? (
-                        <p className="mt-2 rounded-2xl bg-white p-5 text-sm text-zinc-500 shadow-sm">
-                            No proposals yet.
-                        </p>
+                        <EmptyState
+                            surface="light"
+                            title="Nenhuma proposta enviada"
+                            description="Quando seu prestador enviar um orçamento, ele aparecerá aqui para análise e aprovação."
+                        />
                     ) : (
-                        <ul className="mt-2 space-y-3">
+                        <ul className="space-y-3">
                             {quotes.map((quote) => (
-                                <li key={quote.id} className="rounded-2xl bg-white p-5 shadow-sm">
+                                <li
+                                    key={quote.id}
+                                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                                >
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="font-medium">{quote.title}</span>
-                                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
-                                            {quote.status}
-                                        </span>
+                                        <span className="font-semibold text-slate-900">{quote.title}</span>
+                                        <StatusBadge status={quote.status} surface="light" />
                                     </div>
-                                    <p className="mt-1 text-sm text-zinc-500">Total: {money(quote.total_cents)}</p>
+                                    <p className="mt-1 font-mono text-sm text-slate-600 tabular-nums">
+                                        Total: {formatMoney(quote.total_cents, quote.currency ?? 'BRL')}
+                                    </p>
                                     {(quote.status === 'sent' || quote.status === 'viewed') && (
-                                        <div className="mt-3 flex gap-2">
-                                            <Form method="post" action={`/portal/${token}/quotes/${quote.id}/decide`}>
+                                        <div className="mt-4 flex flex-wrap gap-2">
+                                            <Form method="post" action={`/portal/quotes/${quote.id}/decide`}>
                                                 <input type="hidden" name="decision" value="approved" />
-                                                <button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">
-                                                    Approve proposal
+                                                <button className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+                                                    <Check className="h-4 w-4" />
+                                                    Aprovar proposta
                                                 </button>
                                             </Form>
-                                            <Form method="post" action={`/portal/${token}/quotes/${quote.id}/decide`}>
+                                            <Form method="post" action={`/portal/quotes/${quote.id}/decide`}>
                                                 <input type="hidden" name="decision" value="rejected" />
-                                                <button className="rounded-lg border border-zinc-300 px-4 py-2 text-sm">
-                                                    Reject
+                                                <button className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                                    <X className="h-4 w-4" />
+                                                    Recusar
                                                 </button>
                                             </Form>
                                         </div>
@@ -75,33 +84,44 @@ export default function PortalShow({ customer, token, quotes, orders }: Props) {
                             ))}
                         </ul>
                     )}
-                </section>
+                </div>
+            </section>
 
-                <section>
-                    <h2 className="font-semibold">Service orders</h2>
+            <section>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                    <ClipboardList className="h-4 w-4 text-blue-700" />
+                    Ordens de serviço
+                </h2>
+                <div className="mt-3">
                     {orders.length === 0 ? (
-                        <p className="mt-2 rounded-2xl bg-white p-5 text-sm text-zinc-500 shadow-sm">
-                            No service orders yet.
-                        </p>
+                        <EmptyState
+                            surface="light"
+                            title="Nenhuma ordem de serviço registrada"
+                            description="O histórico e andamento dos atendimentos técnicos aparecerão aqui."
+                        />
                     ) : (
-                        <ul className="mt-2 divide-y divide-zinc-100 rounded-2xl bg-white shadow-sm">
+                        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
                             {orders.map((order) => (
-                                <li key={order.id} className="flex items-center justify-between px-5 py-3">
-                                    <span className="text-sm font-medium">{order.title}</span>
-                                    <span className="text-xs text-zinc-500">
-                                        {order.status}
-                                        {order.scheduled_for ? ` · ${order.scheduled_for}` : ''}
-                                    </span>
+                                <li
+                                    key={order.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-4"
+                                >
+                                    <div>
+                                        <p className="text-sm font-medium text-slate-900">{order.title}</p>
+                                        {order.scheduled_for && (
+                                            <p className="text-xs text-slate-500">
+                                                Previsão: {order.scheduled_for}
+                                                {order.timezone ? ` (${order.timezone})` : ''}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <StatusBadge status={order.status} surface="light" />
                                 </li>
                             ))}
                         </ul>
                     )}
-                </section>
-
-                <p className="text-center text-xs text-zinc-400">
-                    This link is private to your company. Ask your provider to rotate it if it was shared by mistake.
-                </p>
-            </main>
-        </div>
+                </div>
+            </section>
+        </PortalLayout>
     );
 }

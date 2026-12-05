@@ -384,7 +384,7 @@ pub async fn transition(
     })
     .await?;
 
-    Ok(Redirect::route(index, ()))
+    Ok(Redirect::back())
 }
 
 #[laravel::input]
@@ -484,7 +484,7 @@ pub async fn toggle_item(
     })
     .await?;
 
-    Ok(Redirect::route(index, ()))
+    Ok(Redirect::back())
 }
 
 /// Assert the work order belongs to the tenant (404 otherwise).

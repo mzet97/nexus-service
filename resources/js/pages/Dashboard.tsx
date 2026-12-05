@@ -1,185 +1,286 @@
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
+import {
+    ArrowRight,
+    CheckCircle2,
+    Circle,
+    ClipboardList,
+    Clock,
+    FileCheck2,
+    FileSpreadsheet,
+    Users,
+    Wrench,
+} from 'lucide-react';
 
-import AppLayout from '../layouts/AppLayout';
-import { useEcho } from '@laravel/echo-react';
-
-import { plural, t, type Locale } from '../i18n';
-
-interface Project {
-    id: number;
-    name: string;
-    status: string;
-}
-
-interface Checklist {
-    has_project: boolean;
-    has_member: boolean;
-    has_file: boolean;
-    has_api_key: boolean;
-    has_webhook: boolean;
-    has_subscription: boolean;
-}
+import { EmptyState } from '../components/nexus/EmptyState';
+import { formatMoney } from '../components/nexus/MoneyInput';
+import { PageHeader } from '../components/nexus/PageHeader';
+import { StatCard } from '../components/nexus/StatCard';
+import { StatusBadge } from '../components/nexus/StatusBadge';
+import BackofficeLayout from '../layouts/BackofficeLayout';
 
 interface RecentOrder {
     id: number;
     title: string;
     status: string;
+    scheduled_for?: string | null;
 }
 
 interface RecentQuote {
     id: number;
     title: string;
     status: string;
+    currency?: string;
     total_cents: number;
 }
 
 interface Metrics {
     customers: number;
+    pending_quotes: number;
     open_work_orders: number;
+    in_progress_work_orders: number;
     completed_work_orders: number;
     approved_quotes_cents: number;
 }
 
-interface Props {
-    name: string;
-    projects: Project[];
-    checklist?: Checklist;
-    metrics?: Metrics;
-    recent_orders?: RecentOrder[];
-    recent_quotes?: RecentQuote[];
-    organization_id?: number;
-    locale?: Locale;
+interface Onboarding {
+    has_team: boolean;
+    has_customer: boolean;
+    has_quote: boolean;
+    has_work_order: boolean;
+    has_completed_order: boolean;
 }
 
-const TOUR: { key: keyof Checklist; label: string; href: string }[] = [
-    { key: 'has_project', label: 'Create your first project', href: '/projects' },
-    { key: 'has_member', label: 'Invite a teammate', href: '/organizations' },
-    { key: 'has_file', label: 'Upload a file (signed downloads)', href: '/files' },
-    { key: 'has_api_key', label: 'Create an API key (shown once)', href: '/settings/api-keys' },
-    { key: 'has_webhook', label: 'Register a webhook endpoint', href: '/settings/webhooks' },
-    { key: 'has_subscription', label: 'Start a subscription', href: '/billing' },
+interface Props {
+    name: string;
+    organization?: { id: number; name: string };
+    metrics?: Metrics;
+    onboarding?: Onboarding;
+    recent_orders?: RecentOrder[];
+    recent_quotes?: RecentQuote[];
+}
+
+const ONBOARDING_STEPS: { key: keyof Onboarding; label: string; href: string }[] = [
+    { key: 'has_customer', label: 'Cadastrar seu primeiro cliente', href: '/customers' },
+    { key: 'has_quote', label: 'Criar e enviar primeiro orçamento', href: '/quotes' },
+    { key: 'has_work_order', label: 'Abrir ou converter primeira ordem de serviço', href: '/work-orders' },
+    { key: 'has_team', label: 'Convidar equipe ou técnico de campo', href: '/organizations' },
+    { key: 'has_completed_order', label: 'Concluir atendimento com checklist verificado', href: '/field' },
 ];
 
 export default function Dashboard({
     name,
-    projects,
-    checklist,
+    organization,
     metrics,
+    onboarding,
     recent_orders = [],
     recent_quotes = [],
-    organization_id,
-    locale = 'en-US',
 }: Props) {
-    // Live updates (SPEC-020): reload when the organization channel
-    // reports a new project or member. Guests never reach this page.
-    useEcho(organization_id ? `organizations.${organization_id}` : 'noop', 'ProjectCreated', () => {
-        if (organization_id) router.reload({ only: ['projects'] });
-    });
+    const completedSteps = onboarding ? ONBOARDING_STEPS.filter((step) => onboarding[step.key]).length : 0;
+    const showOnboarding = onboarding && completedSteps < ONBOARDING_STEPS.length;
+
     return (
-        <AppLayout>
-            <div className="mx-auto max-w-3xl px-6 py-10">
-                <header className="flex items-center justify-between">
-                    <div>
-                        <h1 className="text-2xl font-semibold tracking-tight">{t(locale, 'dashboard')}</h1>
-                        <p className="text-sm text-zinc-500">
-                            {t(locale, 'welcomeBack')}, {name}.
-                        </p>
-                    </div>
-                    <nav className="flex items-center gap-4 text-sm text-zinc-500">
-                        <Link href="/organizations" className="hover:underline">
-                            Organizations
-                        </Link>
-                        <Link href="/ai" className="hover:underline">
-                            AI Playground
-                        </Link>
-                        <Link href="/profile" className="hover:underline">
-                            Profile
-                        </Link>
-                    </nav>
-                </header>
+        <BackofficeLayout>
+            <div className="mx-auto max-w-6xl px-6 py-8">
+                <PageHeader
+                    title="Painel operacional"
+                    subtitle={`${organization ? `${organization.name} · ` : ''}Bem-vindo de volta, ${name}. Indicadores calculados em tempo real a partir dos registros da sua empresa.`}
+                    actions={
+                        <>
+                            <Link
+                                href="/quotes"
+                                className="rounded-lg border border-[#26264A] bg-[#121226] px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-[#1A1A35]"
+                            >
+                                Novo orçamento
+                            </Link>
+                            <Link
+                                href="/work-orders"
+                                className="rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-violet-500"
+                            >
+                                Nova ordem de serviço
+                            </Link>
+                        </>
+                    }
+                />
 
                 {metrics && (
-                    <section aria-label="Business metrics" className="mt-8 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                        {[
-                            ['Customers', String(metrics.customers)],
-                            ['Open work orders', String(metrics.open_work_orders)],
-                            ['Completed jobs', String(metrics.completed_work_orders)],
-                            [
-                                'Approved quotes',
-                                new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                                    metrics.approved_quotes_cents / 100,
-                                ),
-                            ],
-                        ].map(([label, value]) => (
-                            <div key={label} className="rounded-xl bg-violet-600/10 p-4 dark:bg-violet-500/10">
-                                <p className="text-xs text-zinc-500">{label}</p>
-                                <p className="mt-1 text-xl font-semibold">{value}</p>
+                    <section
+                        aria-label="Indicadores operacionais"
+                        className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+                    >
+                        <StatCard
+                            label="Clientes ativos"
+                            value={String(metrics.customers)}
+                            icon={<Users className="h-4 w-4" />}
+                        />
+                        <StatCard
+                            label="Propostas em análise"
+                            value={String(metrics.pending_quotes)}
+                            hint="Enviadas ou visualizadas"
+                            icon={<Clock className="h-4 w-4" />}
+                        />
+                        <StatCard
+                            label="Valor aprovado"
+                            value={formatMoney(metrics.approved_quotes_cents)}
+                            hint="Aprovadas + convertidas"
+                            icon={<FileCheck2 className="h-4 w-4" />}
+                        />
+                        <StatCard
+                            label="OS em aberto"
+                            value={String(metrics.open_work_orders)}
+                            icon={<ClipboardList className="h-4 w-4" />}
+                        />
+                        <StatCard
+                            label="OS em execução"
+                            value={String(metrics.in_progress_work_orders)}
+                            icon={<Wrench className="h-4 w-4" />}
+                        />
+                        <StatCard
+                            label="OS concluídas"
+                            value={String(metrics.completed_work_orders)}
+                            icon={<CheckCircle2 className="h-4 w-4" />}
+                        />
+                    </section>
+                )}
+
+                {showOnboarding && (
+                    <section
+                        aria-label="Primeiros passos da empresa"
+                        className="mt-6 rounded-xl border border-violet-500/30 bg-[#121226] p-5"
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 className="text-sm font-semibold text-white">Configuração inicial da operação</h2>
+                                <p className="text-xs text-slate-400">
+                                    {completedSteps} de {ONBOARDING_STEPS.length} etapas concluídas na sua organização.
+                                </p>
                             </div>
-                        ))}
+                        </div>
+                        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {ONBOARDING_STEPS.map((step) => {
+                                const done = onboarding[step.key];
+                                return (
+                                    <Link
+                                        key={step.key}
+                                        href={step.href}
+                                        className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition-colors ${
+                                            done
+                                                ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300'
+                                                : 'border-[#26264A] bg-[#0B0B1A] text-slate-200 hover:border-violet-500/50'
+                                        }`}
+                                    >
+                                        {done ? (
+                                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                        ) : (
+                                            <Circle className="h-4 w-4 shrink-0 text-slate-500" />
+                                        )}
+                                        <span>{step.label}</span>
+                                    </Link>
+                                );
+                            })}
+                        </div>
                     </section>
                 )}
 
                 <section className="mt-8 grid gap-6 lg:grid-cols-2">
-                    <div>
+                    <div className="rounded-xl border border-[#26264A] bg-[#121226] p-5">
                         <div className="flex items-center justify-between">
-                            <h2 className="font-medium">Recent work orders</h2>
-                            <Link href="/work-orders" className="text-sm text-zinc-500 hover:underline">
-                                All work orders →
+                            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                                <ClipboardList className="h-4 w-4 text-violet-400" />
+                                Ordens de serviço recentes
+                            </h2>
+                            <Link
+                                href="/work-orders"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-violet-400 hover:text-violet-300"
+                            >
+                                Ver todas
+                                <ArrowRight className="h-3.5 w-3.5" />
                             </Link>
                         </div>
-                        {recent_orders.length === 0 ? (
-                            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-400 dark:border-zinc-800">
-                                No work orders yet.{' '}
-                                <Link href="/quotes" className="underline">
-                                    Convert an approved quote
-                                </Link>
-                            </p>
-                        ) : (
-                            <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
-                                {recent_orders.map((order) => (
-                                    <li key={order.id} className="flex items-center justify-between py-3">
-                                        <span className="font-medium">{order.title}</span>
-                                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-900">
-                                            {order.status}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                        <div className="mt-4">
+                            {recent_orders.length === 0 ? (
+                                <EmptyState
+                                    title="Nenhuma ordem de serviço aberta"
+                                    description="Converta uma proposta aprovada ou abra uma OS diretamente."
+                                    action={
+                                        <Link
+                                            href="/work-orders"
+                                            className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white"
+                                        >
+                                            Abrir ordem de serviço
+                                        </Link>
+                                    }
+                                />
+                            ) : (
+                                <ul className="divide-y divide-[#26264A]">
+                                    {recent_orders.map((order) => (
+                                        <li key={order.id} className="flex items-center justify-between gap-3 py-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-slate-100">
+                                                    {order.title}
+                                                </p>
+                                                {order.scheduled_for && (
+                                                    <p className="text-xs text-slate-400">
+                                                        Prevista: {order.scheduled_for}
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <StatusBadge status={order.status} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
                     </div>
-                    <div>
+
+                    <div className="rounded-xl border border-[#26264A] bg-[#121226] p-5">
                         <div className="flex items-center justify-between">
-                            <h2 className="font-medium">Recent quotes</h2>
-                            <Link href="/quotes" className="text-sm text-zinc-500 hover:underline">
-                                All quotes →
+                            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                                <FileSpreadsheet className="h-4 w-4 text-violet-400" />
+                                Orçamentos recentes
+                            </h2>
+                            <Link
+                                href="/quotes"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-violet-400 hover:text-violet-300"
+                            >
+                                Ver todos
+                                <ArrowRight className="h-3.5 w-3.5" />
                             </Link>
                         </div>
-                        {recent_quotes.length === 0 ? (
-                            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-400 dark:border-zinc-800">
-                                No quotes yet.{' '}
-                                <Link href="/customers" className="underline">
-                                    Add a customer first
-                                </Link>
-                            </p>
-                        ) : (
-                            <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
-                                {recent_quotes.map((quote) => (
-                                    <li key={quote.id} className="flex items-center justify-between py-3">
-                                        <span className="font-medium">{quote.title}</span>
-                                        <span className="text-xs text-zinc-500">
-                                            {quote.status} ·{' '}
-                                            {new Intl.NumberFormat('pt-BR', {
-                                                style: 'currency',
-                                                currency: 'BRL',
-                                            }).format(quote.total_cents / 100)}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                        <div className="mt-4">
+                            {recent_quotes.length === 0 ? (
+                                <EmptyState
+                                    title="Nenhum orçamento cadastrado"
+                                    description="Cadastre um cliente e envie sua primeira proposta comercial."
+                                    action={
+                                        <Link
+                                            href="/quotes"
+                                            className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white"
+                                        >
+                                            Criar orçamento
+                                        </Link>
+                                    }
+                                />
+                            ) : (
+                                <ul className="divide-y divide-[#26264A]">
+                                    {recent_quotes.map((quote) => (
+                                        <li key={quote.id} className="flex items-center justify-between gap-3 py-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-slate-100">
+                                                    {quote.title}
+                                                </p>
+                                                <p className="font-mono text-xs text-slate-400 tabular-nums">
+                                                    {formatMoney(quote.total_cents, quote.currency ?? 'BRL')}
+                                                </p>
+                                            </div>
+                                            <StatusBadge status={quote.status} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
                     </div>
                 </section>
             </div>
-        </AppLayout>
+        </BackofficeLayout>
     );
 }
